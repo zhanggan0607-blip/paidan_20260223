@@ -1,6 +1,6 @@
 services:
   paidan-backend:
-    image: sstcp-backend:${APP_VERSION:-v2.3.4}
+    image: sstcp-backend:${APP_VERSION:-v2.3.6}
     container_name: paidan-backend
     restart: always
     ports:

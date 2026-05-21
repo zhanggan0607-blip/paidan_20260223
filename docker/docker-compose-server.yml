@@ -1,6 +1,6 @@
 services:
   backend:
-    image: sstcp-backend:${APP_VERSION:-v2.3.5}
+    image: sstcp-backend:${APP_VERSION:-v2.3.6}
     container_name: sstcp-backend
     restart: unless-stopped
     ports:
