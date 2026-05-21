@@ -18,12 +18,14 @@ import {
   getStatusType,
   getDisplayStatus,
   getWorkIdFontSize,
+  sortByTimestampDesc,
 } from '@sstcp/shared'
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import { useNavigation } from '../composables/useNavigation'
 import { copyOrderId } from '../utils/clipboard'
 import { getUploadUrl } from '../utils/uploadUrl'
+import { apiCache, CACHE_KEYS, CACHE_TTL } from '../utils/apiCache'
 import type { ProjectInfo } from '../types/api'
 
 const router = useRouter()
@@ -89,7 +91,9 @@ const workDays = computed(() => {
 const baseTabs = [
   { key: '申报用工', title: '申报用工', statuses: [], color: 'var(--color-success)' },
   { key: '待确认', title: '待确认', statuses: ['待确认'], color: 'var(--color-warning)' },
-  { key: '已完成', title: '已完成', statuses: ['已确认', '已完成'], color: 'var(--color-primary)' },
+  { key: '执行中', title: '执行中', statuses: ['执行中'], color: '#00bcd4' },
+  { key: '已退回', title: '已退回', statuses: ['已退回'], color: '#ff976a' },
+  { key: '已完成', title: '已完成', statuses: ['已完成'], color: '#07c160' },
 ]
 
 const approvalTab = {
@@ -123,31 +127,79 @@ const fetchProjectList = async () => {
   }
 }
 
-/**
- * 获取工单列表
- */
-const fetchWorkList = async () => {
+const allItemsCache = ref<any[]>([])
+
+const fetchWorkList = async (forceRefresh = false) => {
   if (!userReady.value) return
   if (currentTab.value?.key === '申报用工') return
 
   loading.value = true
   showLoadingToast({ message: '加载中...', forbidClick: true })
   try {
-    const response = await spotWorkService.getList({
-      page: 0,
-      size: 100,
-    })
-    if (response.code === 200) {
-      const allItems = (response.data as any)?.items || []
-      const filteredItems = allItems.filter((item: any) =>
-        currentTab.value?.statuses.includes(item.status)
-      )
-      workList.value = filteredItems.sort((a: any, b: any) => {
-        const dateA = new Date(a.created_at || 0).getTime()
-        const dateB = new Date(b.created_at || 0).getTime()
-        if (dateB !== dateA) return dateB - dateA
-        return (b.id || 0) - (a.id || 0)
+    const currentUserName = userStore.currentUser?.name || ''
+    const tabKey = currentTab.value?.key
+    const isApprovalTab = tabKey === '审批'
+    const isPendingConfirmTab = tabKey === '待确认'
+    const isInProgressTab = tabKey === '执行中'
+
+    if (isApprovalTab || isPendingConfirmTab) {
+      const cacheKey = CACHE_KEYS.SPOT_WORK_PENDING
+      if (!forceRefresh) {
+        const cached = apiCache.get<any[]>(cacheKey)
+        if (cached) {
+          allItemsCache.value = cached
+        }
+      }
+
+      if (forceRefresh || allItemsCache.value.length === 0) {
+        const response = await spotWorkService.getList({
+          page: 0,
+          size: 100,
+          status: '待确认',
+        })
+        if (response.code === 200) {
+          allItemsCache.value = (response.data as any)?.items || []
+          apiCache.set(cacheKey, allItemsCache.value, CACHE_TTL.SHORT)
+        }
+      }
+
+      let filteredItems = allItemsCache.value
+      if (isApprovalTab) {
+        filteredItems = filteredItems.filter(
+          (item: any) => item.maintenance_personnel !== currentUserName
+        )
+      } else {
+        filteredItems = filteredItems.filter(
+          (item: any) => item.maintenance_personnel === currentUserName
+        )
+      }
+
+      workList.value = sortByTimestampDesc(filteredItems, {
+        secondarySortKey: 'id',
       })
+    } else {
+      const tabStatuses = (currentTab.value as { statuses?: string[] })?.statuses || []
+
+      if (tabStatuses.length > 0) {
+        const responses = await Promise.all(
+          tabStatuses.map((status) =>
+            spotWorkService.getList({ page: 0, size: 100, status })
+          )
+        )
+        let allItems = responses
+          .filter((r) => r.code === 200)
+          .flatMap((r) => (r.data as any)?.items || [])
+
+        if (isInProgressTab && !canApprove.value) {
+          allItems = allItems.filter((item: any) => item.maintenance_personnel === currentUserName)
+        }
+
+        workList.value = sortByTimestampDesc(allItems, {
+          secondarySortKey: 'id',
+        })
+      } else {
+        workList.value = []
+      }
     }
   } catch (error) {
     console.error('Failed to fetch work list:', error)
@@ -712,7 +764,7 @@ onActivated(() => {
       </template>
     </van-nav-bar>
 
-    <van-tabs v-model:active="activeTab" sticky :color="currentTabColor" @change="fetchWorkList">
+    <van-tabs v-model:active="activeTab" sticky :color="currentTabColor" @change="() => fetchWorkList(true)">
       <van-tab v-for="tab in tabs" :key="tab.key" :title="tab.title">
         <template v-if="tab.key === '申报用工'">
           <van-cell-group inset title="基本信息" class="form-group">
@@ -819,7 +871,7 @@ onActivated(() => {
         </template>
 
         <template v-else>
-          <van-pull-refresh v-model="loading" @refresh="fetchWorkList">
+          <van-pull-refresh v-model="loading" @refresh="() => fetchWorkList(true)">
             <van-list :loading="loading" :finished="true">
               <div class="work-list">
                 <div v-for="item in workList" :key="item.id" class="work-card">

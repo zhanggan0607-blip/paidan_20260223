@@ -76,6 +76,7 @@ def get_temporary_repairs_list(
     repair_id: str | None = Query(None, description="Repair ID (fuzzy search)"),
     status: str | None = Query(None, description="Status"),
     statuses: str | None = Query(None, description="Multiple statuses (comma-separated)"),
+    year: int | None = Query(None, description="Year filter for plan_start_date"),
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
@@ -96,7 +97,7 @@ def get_temporary_repairs_list(
     items, total = service.get_all(
         page=page, size=size, project_name=project_name, repair_id=repair_id,
         status=status, maintenance_personnel=maintenance_personnel,
-        statuses=status_list, created_by=creator_name
+        statuses=status_list, created_by=creator_name, year=year
     )
     items_dict = [item.to_list_dict() for item in items]
     return PaginatedResponse.success(items_dict, total, page, size)
@@ -282,13 +283,25 @@ def approve_temporary_repair(
 def delete_temporary_repair(
     id: int,
     db: Session = Depends(get_db),
-    user_info: UserInfo = Depends(get_manager_user)
+    user_info: UserInfo = Depends(get_current_user_required)
 ):
     """
     删除临时维修（软删除）
-    需要管理员或部门经理权限
+    管理员或部门经理可删除任何状态的工单
+    提交人仅可删除已退回状态的工单
     """
     service = TemporaryRepairService(db)
+    logger.info(f"[删除权限校验] 临时维修 id={id}, 操作人={user_info.name}(role={user_info.role}), is_manager={user_info.is_manager}")
+    if not user_info.is_manager:
+        repair = service.get_by_id(id)
+        logger.info(f"[删除权限校验] 非管理员: 工单提交人={repair.maintenance_personnel}, 当前用户={user_info.name}, 工单状态={repair.status}")
+        if repair.maintenance_personnel != user_info.name:
+            logger.warning(f"[删除权限校验] 拒绝: 用户{user_info.name}不是工单提交人{repair.maintenance_personnel}")
+            raise HTTPException(status_code=403, detail="权限不足，只能删除自己提交的工单")
+        if repair.status != '已退回':
+            logger.warning(f"[删除权限校验] 拒绝: 工单状态为{repair.status}，仅允许删除已退回状态")
+            raise HTTPException(status_code=403, detail="只能删除已退回状态的工单")
+    logger.info(f"[删除权限校验] 通过: 用户{user_info.name}可以删除临时维修 id={id}")
     service.delete(id, user_info.id, user_info.name)
     return ApiResponse(
         code=200,

@@ -14,11 +14,13 @@ SOURCE_HOST='pgm-uf6cml154nbjz51y.pg.rds.aliyuncs.com'
 SOURCE_PORT='5432'
 SOURCE_DB='tq'
 SOURCE_USER='postgres'
+SOURCE_PASS='Lily421020#'
 
 TARGET_HOST='101.35.134.211'
 TARGET_PORT='5432'
 TARGET_DB='tq'
 TARGET_USER='postgres'
+TARGET_PASS='Sstcp@13489132'
 
 PG_DUMP17='/usr/lib/postgresql/17/bin/pg_dump'
 PSQL17='/usr/lib/postgresql/17/bin/psql'
@@ -78,10 +80,10 @@ log_error() {
 }
 
 check_db_connection() {
-    local host="$1" port="$2" user="$3" db="$4" label="$5"
+    local host="$1" port="$2" user="$3" db="$4" pass="$5" label="$6"
     local attempt=1
     while [ $attempt -le $MAX_RETRIES ]; do
-        if PGPASSWORD=$(eval echo "\$PGPASS_$(echo $label | tr '[:lower:]' '[:upper:]')") \
+        if PGPASSWORD="$pass" \
             $PSQL17 -h "$host" -p "$port" -U "$user" -d "$db" \
             -c "SELECT 1;" -c "SET statement_timeout = '${CONNECT_TIMEOUT}s';" \
             >> /dev/null 2>&1; then
@@ -131,15 +133,20 @@ retry_cmd_stdout() {
     return 1
 }
 
-SOURCE_PSQL="$PSQL17 -h $SOURCE_HOST -p $SOURCE_PORT -U $SOURCE_USER -d $SOURCE_DB"
-TARGET_PSQL="$PSQL17 -h $TARGET_HOST -p $TARGET_PORT -U $TARGET_USER -d $TARGET_DB"
+source_psql() {
+    PGPASSWORD="$SOURCE_PASS" $PSQL17 -h "$SOURCE_HOST" -p "$SOURCE_PORT" -U "$SOURCE_USER" -d "$SOURCE_DB" "$@"
+}
+
+target_psql() {
+    PGPASSWORD="$TARGET_PASS" $PSQL17 -h "$TARGET_HOST" -p "$TARGET_PORT" -U "$TARGET_USER" -d "$TARGET_DB" "$@"
+}
 
 log "========== 开始同步前检查 =========="
-if ! check_db_connection "$SOURCE_HOST" "$SOURCE_PORT" "$SOURCE_USER" "$SOURCE_DB" "源"; then
+if ! check_db_connection "$SOURCE_HOST" "$SOURCE_PORT" "$SOURCE_USER" "$SOURCE_DB" "$SOURCE_PASS" "源"; then
     log_error "源数据库不可达, 同步终止"
     exit 1
 fi
-if ! check_db_connection "$TARGET_HOST" "$TARGET_PORT" "$TARGET_USER" "$TARGET_DB" "目标"; then
+if ! check_db_connection "$TARGET_HOST" "$TARGET_PORT" "$TARGET_USER" "$TARGET_DB" "$TARGET_PASS" "目标"; then
     log_error "目标数据库不可达, 同步终止"
     exit 1
 fi
@@ -154,7 +161,7 @@ if [ "$DAY_OF_WEEK" -eq 7 ]; then
     DUMP_FILE="${BACKUP_DIR}/${SOURCE_DB}_full_${TIMESTAMP}.sql.gz"
 
     log "步骤1: 从RDS全量导出..."
-    if ! retry_cmd "全量导出" $PG_DUMP17 \
+    if ! retry_cmd "全量导出" env PGPASSWORD="$SOURCE_PASS" $PG_DUMP17 \
         -h "$SOURCE_HOST" \
         -p "$SOURCE_PORT" \
         -U "$SOURCE_USER" \
@@ -172,12 +179,12 @@ if [ "$DAY_OF_WEEK" -eq 7 ]; then
     log "导出完成, 文件: $DUMP_FILE, 大小: $DUMP_SIZE"
 
     log "步骤2: 断开目标数据库活动连接..."
-    $TARGET_PSQL \
+    target_psql \
         -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='${TARGET_DB}' AND pid <> pg_backend_pid();" \
         >> "$LOG_FILE" 2>&1 || true
 
     log "步骤3: 全量导入到测试数据库..."
-    if ! retry_cmd "全量导入" bash -c 'gunzip -c "$0" | '"$PSQL17"' -h "'"$TARGET_HOST"'" -p "'"$TARGET_PORT"'" -U "'"$TARGET_USER"'" -d "'"$TARGET_DB"'" -v ON_ERROR_STOP=0' "$DUMP_FILE"; then
+    if ! retry_cmd "全量导入" bash -c 'gunzip -c "$0" | PGPASSWORD="'"$TARGET_PASS"'" '"$PSQL17"' -h "'"$TARGET_HOST"'" -p "'"$TARGET_PORT"'" -U "'"$TARGET_USER"'" -d "'"$TARGET_DB"'" -v ON_ERROR_STOP=0' "$DUMP_FILE"; then
         log_error "全量导入失败"
         exit 1
     fi
@@ -203,7 +210,7 @@ else
     for TABLE in "${TABLES_WITH_UPDATED_AT[@]}"; do
         log "  同步表: $TABLE"
 
-        CHANGED_COUNT=$($SOURCE_PSQL -t -c \
+        CHANGED_COUNT=$(source_psql -t -c \
             "SELECT count(*) FROM ${TABLE} WHERE updated_at >= '${LAST_SYNC}' OR created_at >= '${LAST_SYNC}';" \
             2>> "$LOG_FILE" | tr -d ' ') || {
             log_warn "  查询${TABLE}变更数失败, 跳过该表"
@@ -218,21 +225,30 @@ else
 
         log "    发现 ${CHANGED_COUNT} 条变更记录"
 
-        TEMP_FILE="${BACKUP_DIR}/incr_${TABLE}_$$.sql"
+        TEMP_FILE="${BACKUP_DIR}/incr_${TABLE}_$$.csv"
 
-        if retry_cmd_stdout "导出${TABLE}" "$TEMP_FILE" $PG_DUMP17 \
-            -h "$SOURCE_HOST" \
-            -p "$SOURCE_PORT" \
-            -U "$SOURCE_USER" \
-            -d "$SOURCE_DB" \
-            -t "public.${TABLE}" \
-            --data-only \
-            --no-owner \
-            --no-acl \
-            --column-inserts; then
+        if retry_cmd_stdout "导出${TABLE}" "$TEMP_FILE" source_psql -c \
+            "COPY (SELECT * FROM ${TABLE} WHERE updated_at >= '${LAST_SYNC}' OR created_at >= '${LAST_SYNC}') TO STDOUT WITH CSV HEADER"; then
 
             if [ -s "$TEMP_FILE" ]; then
-                if retry_cmd "导入${TABLE}" $TARGET_PSQL -v ON_ERROR_STOP=0 < "$TEMP_FILE"; then
+                log "    获取源端变更记录ID..."
+                CHANGED_IDS=$(source_psql -t -c \
+                    "SELECT string_agg(id::text, ',') FROM ${TABLE} WHERE updated_at >= '${LAST_SYNC}' OR created_at >= '${LAST_SYNC}';" \
+                    2>> "$LOG_FILE" | tr -d ' \n') || {
+                    log_warn "  获取${TABLE}变更ID失败, 尝试直接导入"
+                    CHANGED_IDS=""
+                }
+
+                if [ -n "$CHANGED_IDS" ]; then
+                    log "    删除目标中已存在的${CHANGED_COUNT}条旧记录..."
+                    target_psql -c \
+                        "DELETE FROM ${TABLE} WHERE id IN (${CHANGED_IDS});" \
+                        >> "$LOG_FILE" 2>&1 || {
+                        log_warn "  删除${TABLE}旧记录失败, 尝试直接导入"
+                    }
+                fi
+
+                if retry_cmd "导入${TABLE}" target_psql -c "\COPY ${TABLE} FROM '$TEMP_FILE' WITH CSV HEADER" ; then
                     TOTAL_UPDATES=$((TOTAL_UPDATES + CHANGED_COUNT))
                     log "    同步完成"
                 else
@@ -254,21 +270,17 @@ else
     for TABLE in "${TABLES_NO_UPDATED_AT[@]}"; do
         log "  刷新表: $TABLE"
 
-        TEMP_FILE="${BACKUP_DIR}/refresh_${TABLE}_$$.sql"
+        TEMP_FILE="${BACKUP_DIR}/refresh_${TABLE}_$$.csv"
 
-        if retry_cmd_stdout "导出${TABLE}" "$TEMP_FILE" $PG_DUMP17 \
-            -h "$SOURCE_HOST" \
-            -p "$SOURCE_PORT" \
-            -U "$SOURCE_USER" \
-            -d "$SOURCE_DB" \
-            -t "public.${TABLE}" \
-            --no-owner \
-            --no-acl \
-            --clean \
-            --if-exists; then
+        if retry_cmd_stdout "导出${TABLE}" "$TEMP_FILE" source_psql -c \
+            "COPY ${TABLE} TO STDOUT WITH CSV HEADER"; then
 
             if [ -s "$TEMP_FILE" ]; then
-                if retry_cmd "导入${TABLE}" $TARGET_PSQL -v ON_ERROR_STOP=0 < "$TEMP_FILE"; then
+                target_psql -c "TRUNCATE ${TABLE} CASCADE;" >> "$LOG_FILE" 2>&1 || {
+                    log_warn "  清空${TABLE}失败, 尝试直接导入"
+                }
+
+                if retry_cmd "导入${TABLE}" target_psql -c "\COPY ${TABLE} FROM '$TEMP_FILE' WITH CSV HEADER"; then
                     log "    刷新完成"
                 else
                     log_warn "  导入${TABLE}失败, 记录到失败列表"
@@ -295,15 +307,15 @@ else
 fi
 
 log "步骤3: 验证同步结果..."
-TABLE_COUNT=$($TARGET_PSQL -t -c \
+TABLE_COUNT=$(target_psql -t -c \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';" \
     2>> "$LOG_FILE" | tr -d ' ') || TABLE_COUNT="查询失败"
 log "测试数据库public表数量: $TABLE_COUNT"
 
 log "步骤4: 清理${RETAIN_DAYS}天前的备份文件..."
 find "$BACKUP_DIR" -name "${SOURCE_DB}_*.sql.gz" -mtime +${RETAIN_DAYS} -delete 2>/dev/null || true
-find "$BACKUP_DIR" -name "incr_*.sql" -mtime +1 -delete 2>/dev/null || true
-find "$BACKUP_DIR" -name "refresh_*.sql" -mtime +1 -delete 2>/dev/null || true
+find "$BACKUP_DIR" -name "incr_*.csv" -mtime +1 -delete 2>/dev/null || true
+find "$BACKUP_DIR" -name "refresh_*.csv" -mtime +1 -delete 2>/dev/null || true
 REMAINING=$(ls -1 "${BACKUP_DIR}"/${SOURCE_DB}_*.sql.gz 2>/dev/null | wc -l)
 log "保留备份文件数: $REMAINING"
 

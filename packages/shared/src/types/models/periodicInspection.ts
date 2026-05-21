@@ -110,4 +110,5 @@ export interface PeriodicInspectionQueryParams {
   inspection_id?: string
   status?: string
   statuses?: string
+  year?: number
 }

@@ -65,11 +65,12 @@ class TemporaryRepairService(BaseService):
         status: str | None = None,
         maintenance_personnel: str | None = None,
         statuses: list[str] | None = None,
-        created_by: str | None = None
+        created_by: str | None = None,
+        year: int | None = None
     ) -> tuple[list[TemporaryRepair], int]:
         return self.repository.find_all(
             page, size, project_name, repair_id, status, maintenance_personnel,
-            statuses=statuses, created_by=created_by
+            statuses=statuses, created_by=created_by, year=year
         )
 
     def get_by_id(self, id: int) -> TemporaryRepair:
@@ -323,6 +324,8 @@ class TemporaryRepairService(BaseService):
             existing_repair.customer_signature = dto.customer_signature
         if hasattr(dto, 'execution_date') and dto.execution_date is not None:
             existing_repair.execution_date = parse_datetime(dto.execution_date)
+        if hasattr(dto, 'reject_reason') and dto.reject_reason is not None:
+            existing_repair.reject_reason = dto.reject_reason
 
         result = self.repository.update(existing_repair)
         self.sync_service.sync_order_to_work_plan(PLAN_TYPE_REPAIR, result)

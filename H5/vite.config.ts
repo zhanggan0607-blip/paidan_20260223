@@ -65,16 +65,16 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'https://www.paidan.sstcp.top',
+        target: 'http://localhost:8001',
         changeOrigin: true,
-        secure: true,
+        secure: false,
         timeout: 30000,
         proxyTimeout: 30000,
       },
       '/uploads': {
-        target: 'https://www.paidan.sstcp.top',
+        target: 'http://localhost:8001',
         changeOrigin: true,
-        secure: true,
+        secure: false,
         timeout: 60000,
         proxyTimeout: 60000,
         rewrite: (path) => path.replace(/^\/uploads/, '/api/v1/files'),

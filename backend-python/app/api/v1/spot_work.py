@@ -73,6 +73,7 @@ def get_spot_works_list(
     work_id: str | None = Query(None, description="Work ID (fuzzy search)"),
     status: str | None = Query(None, description="Status"),
     statuses: str | None = Query(None, description="Multiple statuses (comma-separated)"),
+    year: int | None = Query(None, description="Year filter for plan_start_date"),
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
@@ -92,7 +93,7 @@ def get_spot_works_list(
     items_dict, total = service.get_all_with_workers(
         page=page, size=size, project_name=project_name, work_id=work_id,
         status=status, maintenance_personnel=maintenance_personnel,
-        statuses=status_list
+        statuses=status_list, year=year
     )
 
     return PaginatedResponse.success(items_dict, total, page, size)
@@ -424,7 +425,7 @@ def update_spot_work(
             detail="请使用提交接口(/submit)重新提交工单，不能通过更新接口直接修改状态"
         )
 
-    work = service.update(id, dto)
+    work = service.update(id, dto, user_info.id, user_info.name)
     return ApiResponse(
         code=200,
         message="更新成功",
@@ -474,7 +475,7 @@ def partial_update_spot_work(
         from app.utils.work_order_utils import validate_reject_reason
         validate_reject_reason(dto.reject_reason)
 
-    work = service.partial_update(id, dto)
+    work = service.partial_update(id, dto, user_info.id, user_info.name)
     return ApiResponse(
         code=200,
         message="更新成功",
@@ -523,13 +524,25 @@ def approve_spot_work(
 def delete_spot_work(
     id: int,
     db: Session = Depends(get_db),
-    user_info: UserInfo = Depends(get_manager_user)
+    user_info: UserInfo = Depends(get_current_user_required)
 ):
     """
     删除零星用工（软删除）
-    需要管理员或部门经理权限
+    管理员或部门经理可删除任何状态的工单
+    提交人仅可删除已退回状态的工单
     """
     service = SpotWorkService(db)
+    logger.info(f"[删除权限校验] 零星用工 id={id}, 操作人={user_info.name}(role={user_info.role}), is_manager={user_info.is_manager}")
+    if not user_info.is_manager:
+        work = service.get_by_id(id)
+        logger.info(f"[删除权限校验] 非管理员: 工单提交人={work.maintenance_personnel}, 当前用户={user_info.name}, 工单状态={work.status}")
+        if work.maintenance_personnel != user_info.name:
+            logger.warning(f"[删除权限校验] 拒绝: 用户{user_info.name}不是工单提交人{work.maintenance_personnel}")
+            raise HTTPException(status_code=403, detail="权限不足，只能删除自己提交的工单")
+        if work.status != '已退回':
+            logger.warning(f"[删除权限校验] 拒绝: 工单状态为{work.status}，仅允许删除已退回状态")
+            raise HTTPException(status_code=403, detail="只能删除已退回状态的工单")
+    logger.info(f"[删除权限校验] 通过: 用户{user_info.name}可以删除零星用工 id={id}")
     service.delete(id, user_info.id, user_info.name)
 
     return ApiResponse(

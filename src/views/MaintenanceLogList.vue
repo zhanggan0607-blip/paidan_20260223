@@ -390,7 +390,7 @@
               v-model="rejectReason"
               name="rejectReason"
               class="form-textarea"
-              placeholder="请输入退回原因"
+              placeholder="请输入退回原因（10-500字符）"
               rows="4"
             />
           </div>
@@ -688,8 +688,17 @@ export default defineComponent({
      * 确认退回
      */
     const confirmReject = async () => {
-      if (!rejectReason.value.trim()) {
+      const reason = rejectReason.value.trim()
+      if (!reason) {
         ElMessage.warning('请输入退回原因')
+        return
+      }
+      if (reason.length < 10) {
+        ElMessage.warning('退回原因至少需要10个字符')
+        return
+      }
+      if (reason.length > 500) {
+        ElMessage.warning('退回原因不能超过500个字符')
         return
       }
 

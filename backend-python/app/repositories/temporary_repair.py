@@ -31,7 +31,8 @@ class TemporaryRepairRepository(BaseRepository[TemporaryRepair]):
         maintenance_personnel: str | None = None,
         client_name: str | None = None,
         statuses: list[str] | None = None,
-        created_by: str | None = None
+        created_by: str | None = None,
+        year: int | None = None
     ) -> tuple[list[TemporaryRepair], int]:
         try:
             query = self.db.query(TemporaryRepair).filter(TemporaryRepair.is_deleted == False)
@@ -61,6 +62,12 @@ class TemporaryRepairRepository(BaseRepository[TemporaryRepair]):
 
             if client_name:
                 query = query.filter(TemporaryRepair.client_name.like(f'%{self.escape_like(client_name)}%', escape='\\'))
+
+            if year:
+                from datetime import datetime
+                year_start = datetime(year, 1, 1)
+                year_end = datetime(year, 12, 31, 23, 59, 59)
+                query = query.filter(TemporaryRepair.plan_start_date >= year_start, TemporaryRepair.plan_start_date <= year_end)
 
             total = query.count()
             items = query.order_by(TemporaryRepair.created_at.desc(), TemporaryRepair.id.desc()).offset(page * size).limit(size).all()

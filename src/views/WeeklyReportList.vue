@@ -150,6 +150,12 @@
                   class="action-link action-reject"
                   @click.prevent="handleReject(item)"
                 >退回</a>
+                <a
+                  v-if="canReject(item)"
+                  href="#"
+                  class="action-link action-approve"
+                  @click.prevent="handleApprove(item)"
+                >审批通过</a>
               </td>
             </tr>
           </tbody>
@@ -452,7 +458,7 @@
               v-model="rejectReason"
               name="rejectReason"
               class="form-textarea"
-              placeholder="请输入退回原因"
+              placeholder="请输入退回原因（10-500字符）"
               rows="3"
             />
           </div>
@@ -735,12 +741,42 @@ export default defineComponent({
       showRejectModal.value = true
     }
 
+    const handleApprove = async (item: WeeklyReportItem) => {
+      if (!confirm('确认审批通过此周报？')) return
+      submitting.value = true
+      try {
+        const response = (await request.post(
+          `/weekly-report/${item.id}/approve`,
+          { approved: true }
+        )) as unknown as ApiResponse<null>
+        if (response.code === 200) {
+          ElMessage.success('审批通过')
+          loadData()
+        } else {
+          ElMessage.error(response.message || '审批失败')
+        }
+      } catch (error) {
+        console.error('Failed to approve:', error)
+        ElMessage.error('审批失败，请重试')
+      } finally {
+        submitting.value = false
+      }
+    }
+
     /**
      * 确认退回
      */
     const confirmReject = async () => {
       if (!rejectReason.value.trim()) {
         ElMessage.warning('请输入退回原因')
+        return
+      }
+      if (rejectReason.value.trim().length < 10) {
+        ElMessage.warning('退回原因至少需要10个字符')
+        return
+      }
+      if (rejectReason.value.trim().length > 500) {
+        ElMessage.warning('退回原因不能超过500个字符')
         return
       }
 
@@ -856,6 +892,7 @@ export default defineComponent({
       handleView,
       handleEdit,
       handleReject,
+      handleApprove,
       closeDetailModal,
       confirmReject,
       closeRejectModal,
@@ -1078,6 +1115,14 @@ export default defineComponent({
 
 .action-reject:hover {
   color: var(--color-danger);
+}
+
+.action-approve {
+  color: var(--color-success);
+}
+
+.action-approve:hover {
+  color: #45a049;
 }
 
 .pagination-section {

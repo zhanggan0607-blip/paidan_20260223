@@ -80,4 +80,11 @@ export const temporaryRepairService = {
   async recall(id: number): Promise<ApiResponse<TemporaryRepair>> {
     return await request.post(API_ENDPOINTS.TEMPORARY_REPAIR.RECALL(id))
   },
+
+  async approve(id: number, approved: boolean = true, rejectReason?: string): Promise<ApiResponse<TemporaryRepair>> {
+    return await request.post(API_ENDPOINTS.TEMPORARY_REPAIR.APPROVE(id), {
+      approved,
+      reject_reason: rejectReason,
+    })
+  },
 }

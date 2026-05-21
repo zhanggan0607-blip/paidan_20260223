@@ -62,6 +62,8 @@ const isEditable = computed(() => {
 
 const canSubmit = computed(() => {
   if (!formData.value.work_content) return false
+  if (currentPhotos.value.length === 0) return false
+  if (!formData.value.signature) return false
   if (!isWorker.value && !userStore.isManager()) return false
   return detail.value?.status === WORK_STATUS.IN_PROGRESS
 })
@@ -75,7 +77,10 @@ const canUpdate = computed(() => {
 const canApprove = computed(() => userStore.canApproveSpotWork())
 
 const isApproveMode = computed(() => {
-  return canApprove.value && detail.value?.status === WORK_STATUS.PENDING_CONFIRM
+  if (!canApprove.value) return false
+  if (detail.value?.status !== WORK_STATUS.PENDING_CONFIRM) return false
+  if (isWorker.value) return false
+  return true
 })
 
 const isWorker = computed(() => {
@@ -121,7 +126,7 @@ const onIdCardError = (event: Event) => {
  */
 const getStatusClass = (status: string) => {
   if (status === '执行中') {
-    return 'status-pending'
+    return 'status-in-progress'
   }
   if (status === '待确认') {
     return 'status-waiting'
@@ -458,85 +463,6 @@ const tryCaptureOnIOS = () => {
   input.click()
 }
 
-/**
- * 压缩图片到指定大小（KB）
- * @param file 原文件
- * @param maxSizeKB 最大大小（KB）
- * @returns 压缩后的Blob
- */
-const compressImage = (file: File, maxSizeKB: number): Promise<Blob> => {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    const reader = new FileReader()
-
-    reader.onload = (e) => {
-      img.src = e.target?.result as string
-    }
-
-    img.onload = () => {
-      const canvas = document.createElement('canvas')
-      const ctx = canvas.getContext('2d')!
-
-      let width = img.width
-      let height = img.height
-
-      const maxDimension = 1920
-      if (width > maxDimension || height > maxDimension) {
-        if (width > height) {
-          height = Math.round((height * maxDimension) / width)
-          width = maxDimension
-        } else {
-          width = Math.round((width * maxDimension) / height)
-          height = maxDimension
-        }
-      }
-
-      canvas.width = width
-      canvas.height = height
-      ctx.drawImage(img, 0, 0, width, height)
-
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            reject(new Error('图片压缩失败'))
-            return
-          }
-
-          if (blob.size <= maxSizeKB * 1024) {
-            resolve(blob)
-            return
-          }
-
-          const quality = Math.sqrt((maxSizeKB * 1024) / blob.size)
-          canvas.toBlob(
-            (compressedBlob) => {
-              if (compressedBlob) {
-                resolve(compressedBlob)
-              } else {
-                resolve(blob)
-              }
-            },
-            'image/jpeg',
-            Math.max(0.1, Math.min(quality, 0.9))
-          )
-        },
-        'image/jpeg',
-        0.9
-      )
-    }
-
-    img.onerror = () => {
-      reject(new Error('图片加载失败'))
-    }
-
-    reader.onerror = () => {
-      reject(new Error('文件读取失败'))
-    }
-
-    reader.readAsDataURL(file)
-  })
-}
-
 const handleRemovePhoto = async (index: number) => {
   try {
     await showConfirmDialog({
@@ -587,10 +513,8 @@ const handlePhotoSave = async () => {
   }
 }
 
-const getFullImageUrl = (url: string): string => getUploadUrl(url) || ''
-
 const handlePreviewPhoto = (index: number) => {
-  const fullUrls = currentPhotos.value.map((url) => getFullImageUrl(url))
+  const fullUrls = currentPhotos.value.map((url) => getUploadUrl(url) || '')
   showImagePreview({
     images: fullUrls,
     startPosition: index,
@@ -629,8 +553,14 @@ const handleSubmit = async () => {
       showFailToast('工单已退回，请使用更新按钮重新提交')
     } else if (status === WORK_STATUS.COMPLETED) {
       showFailToast('工单已完成')
-    } else {
+    } else if (!formData.value.work_content) {
       showFailToast('请填写工作内容')
+    } else if (currentPhotos.value.length === 0) {
+      showFailToast('请上传现场照片')
+    } else if (!formData.value.signature) {
+      showFailToast('请完成班组签字')
+    } else {
+      showFailToast('无法提交')
     }
     return
   }
@@ -663,7 +593,7 @@ const handleSubmit = async () => {
       await addOperationLog('submit', '员工提交工单')
       localStorage.removeItem('spot_work_signature')
       showSuccessToast('提交成功')
-      router.push('/spot-work')
+      goBack()
     }
   } catch (error) {
     if (error !== 'cancel') {
@@ -799,7 +729,7 @@ const handleResubmit = async () => {
       await addOperationLog('resubmit', '员工修改后重新提交工单')
       localStorage.removeItem('spot_work_signature')
       showSuccessToast('重新提交成功，等待审批')
-      router.push('/spot-work')
+      goBack()
     }
   } catch (error: any) {
     if (error !== 'cancel') {
@@ -808,6 +738,37 @@ const handleResubmit = async () => {
         showFailToast(error.response.data.detail)
       } else {
         showFailToast('重新提交失败')
+      }
+    }
+  } finally {
+    closeToast()
+  }
+}
+
+const handleDeleteWorkOrder = async () => {
+  try {
+    await showConfirmDialog({
+      title: '确认删除',
+      message: '确定要删除该工单吗？删除后不可恢复。',
+      confirmButtonText: '删除',
+      confirmButtonColor: '#ee0a24',
+    })
+
+    showLoadingToast({ message: '删除中...', forbidClick: true })
+    const response = await spotWorkService.delete(detail.value?.id!)
+    if (response.code === 200) {
+      showSuccessToast('删除成功')
+      goBack()
+    } else {
+      showFailToast(response.message || '删除失败')
+    }
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
+      if (error.response?.data?.detail) {
+        showFailToast(error.response.data.detail)
+      } else {
+        showFailToast('删除失败')
       }
     }
   } finally {
@@ -896,7 +857,7 @@ const handleApprovePass = async () => {
     if (response.code === 200) {
       await addOperationLog('approve', '部门经理审批通过')
       showSuccessToast('审批通过')
-      router.push('/spot-work')
+      goBack()
     }
   } catch (error) {
     if (error !== 'cancel') {
@@ -961,7 +922,7 @@ const confirmReject = async () => {
     if (response.code === 200) {
       await addOperationLog('reject', `部门经理退回工单，原因：${reason}`)
       showSuccessToast('已退回')
-      router.push('/spot-work')
+      goBack()
     }
   } catch (error) {
     if (error !== 'cancel') {
@@ -1181,7 +1142,7 @@ const addOperationLog = async (operationTypeCode: string, operationRemark?: stri
         :work-order-id="detail.id"
       />
 
-      <div v-if="canUpdate" class="action-buttons">
+      <div v-if="canUpdate && !isApproveMode" class="action-buttons">
         <van-notice-bar
           v-if="detail?.status === WORK_STATUS.RETURNED"
           left-icon="warning-o"
@@ -1199,17 +1160,33 @@ const addOperationLog = async (operationTypeCode: string, operationRemark?: stri
           style="margin-bottom: 12px;"
         />
         <van-button
+          v-if="detail?.status === WORK_STATUS.PENDING_CONFIRM"
+          type="default"
+          size="large"
+          plain
+          style="color: #ed6a0c; border-color: #ed6a0c;"
+          @click="handleRecall"
+        >撤回</van-button>
+        <van-button
+          v-if="detail?.status === WORK_STATUS.PENDING_CONFIRM"
+          type="primary"
+          size="large"
+          @click="handleUpdate"
+        >更新</van-button>
+        <van-button
           v-if="detail?.status === WORK_STATUS.RETURNED"
           type="primary"
           size="large"
           @click="handleResubmit"
         >重新提交</van-button>
         <van-button
-          v-else
-          type="primary"
+          v-if="detail?.status === WORK_STATUS.RETURNED"
+          type="default"
           size="large"
-          @click="handleUpdate"
-        >更新</van-button>
+          plain
+          style="color: #ee0a24; border-color: #ee0a24;"
+          @click="handleDeleteWorkOrder"
+        >删除工单</van-button>
       </div>
 
       <div
@@ -1425,33 +1402,6 @@ const addOperationLog = async (operationTypeCode: string, operationRemark?: stri
   margin-bottom: 8px;
 }
 
-.id-card-upload {
-  width: 100%;
-  aspect-ratio: 1.5;
-  border: 1px dashed var(--color-border-light);
-  border-radius: 8px;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.id-card-upload img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.upload-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
 .photo-section {
   padding: 12px 16px;
 }
@@ -1576,12 +1526,15 @@ const addOperationLog = async (operationTypeCode: string, operationRemark?: stri
 }
 
 .popup-footer {
-  padding: 12px;
+  padding: 12px 16px;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--color-border-light);
+  display: flex;
+  gap: 12px;
 }
 
 .popup-footer .van-button {
+  flex: 1;
   min-height: 44px;
   font-size: 16px;
   border-radius: 8px;
@@ -1664,9 +1617,9 @@ const addOperationLog = async (operationTypeCode: string, operationRemark?: stri
   font-weight: 500;
 }
 
-.status-pending {
-  background: var(--color-warning-subtle);
-  color: var(--color-warning);
+.status-in-progress {
+  background: #e0f7fa;
+  color: #00bcd4;
 }
 
 .status-waiting {
@@ -1674,24 +1627,14 @@ const addOperationLog = async (operationTypeCode: string, operationRemark?: stri
   color: var(--color-primary);
 }
 
-.status-confirmed {
+.status-completed {
   background: var(--color-success-subtle);
   color: var(--color-success);
-}
-
-.status-completed {
-  background: var(--color-info-subtle);
-  color: var(--color-info);
 }
 
 .status-returned {
   background: var(--color-danger-subtle);
   color: var(--color-danger);
-}
-
-.status-cancelled {
-  background: var(--color-bg-page);
-  color: var(--color-text-secondary);
 }
 
 .reject-reason-input {
@@ -1705,20 +1648,5 @@ const addOperationLog = async (operationTypeCode: string, operationRemark?: stri
   font-size: 12px;
   color: var(--color-text-secondary);
   line-height: 1.5;
-}
-
-.popup-footer {
-  padding: 12px 16px;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--color-border-light);
-  display: flex;
-  gap: 12px;
-}
-
-.popup-footer .van-button {
-  flex: 1;
-  min-height: 44px;
-  font-size: 16px;
-  border-radius: 8px;
 }
 </style>

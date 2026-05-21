@@ -114,6 +114,7 @@ export interface SpotWorkQueryParams {
   work_id?: string
   status?: string
   statuses?: string
+  year?: number
 }
 
 /**

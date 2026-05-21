@@ -1,0 +1,221 @@
+﻿[2026-05-20 17:52:05] [INFO] ============================================
+[2026-05-20 17:52:05] [INFO]   SSTCP Docker Build & Deploy Pipeline
+[2026-05-20 17:52:05] [INFO]   Version: v2.3.5
+[2026-05-20 17:52:05] [INFO]   Scheduled Time: 2026-05-20 17:52:05
+[2026-05-20 17:52:05] [INFO] ============================================
+[2026-05-20 17:52:05] [INFO] Docker is running
+[2026-05-20 17:52:05] [INFO] ========== Building Backend Image ==========
+[2026-05-20 17:55:11] [INFO] Backend image built successfully: sstcp-backend:v2.3.5
+[2026-05-20 17:55:11] [INFO] ========== Building PC Frontend Image ==========
+[2026-05-20 18:02:29] [INFO] PC Frontend image built successfully: sstcp-frontend-pc:v2.3.5
+[2026-05-20 18:02:29] [INFO] ========== Building H5 Frontend Image ==========
+[2026-05-20 18:02:49] [INFO] H5 Frontend image built successfully: sstcp-frontend-h5:v2.3.5
+[2026-05-20 18:02:49] [INFO] ========== Saving Docker Images to Tar Files ==========
+[2026-05-20 18:02:49] [INFO] Saving backend image...
+[2026-05-20 18:02:51] [INFO] Saving PC frontend image...
+[2026-05-20 18:02:51] [INFO] Saving H5 frontend image...
+[2026-05-20 18:02:52] [INFO] All images saved. Total size: 161.3 MB
+[2026-05-20 18:02:52] [INFO] ========== Transferring Files to Server ==========
+[2026-05-20 18:02:52] [INFO] Creating deploy directory on server...
+[2026-05-20 18:02:52] [INFO] SSH> mkdir -p /opt/sstcp/deploy-staging
+[2026-05-20 18:02:53] [INFO] Transferring backend image tar...
+[2026-05-20 18:03:07] [INFO] Transferring PC frontend image tar...
+[2026-05-20 18:03:10] [INFO] Transferring H5 frontend image tar...
+[2026-05-20 18:03:13] [INFO] Transferring nginx config...
+[2026-05-20 18:03:14] [INFO] Transferring docker-compose file...
+[2026-05-20 18:03:14] [INFO] All files transferred successfully
+[2026-05-20 18:03:14] [INFO] ========== Deploying on Server ==========
+[2026-05-20 18:03:14] [INFO] Loading Docker images on server...
+[2026-05-20 18:03:14] [INFO] SSH> docker load -i /opt/sstcp/deploy-staging/sstcp-backend.tar
+[2026-05-20 18:03:19] [INFO]   Loaded image: sstcp-backend:v2.3.5
+[2026-05-20 18:03:19] [INFO] SSH> docker load -i /opt/sstcp/deploy-staging/sstcp-frontend-pc.tar
+[2026-05-20 18:03:21] [INFO]   Loaded image: sstcp-frontend-pc:v2.3.5
+[2026-05-20 18:03:21] [INFO] SSH> docker load -i /opt/sstcp/deploy-staging/sstcp-frontend-h5.tar
+[2026-05-20 18:03:22] [INFO]   Loaded image: sstcp-frontend-h5:v2.3.5
+[2026-05-20 18:03:22] [INFO] Updating docker-compose.yml with new version...
+[2026-05-20 18:03:22] [INFO] SSH> cd /opt/sstcp && sed -i 's/sstcp-backend:v[0-9.]*/sstcp-backend:v2.3.5/g' docker-compose.yml
+[2026-05-20 18:03:23] [INFO] SSH> cd /opt/sstcp && sed -i 's/sstcp-frontend-pc:v[0-9.]*/sstcp-frontend-pc:v2.3.5/g' docker-compose.yml
+[2026-05-20 18:03:23] [INFO] SSH> cd /opt/sstcp && sed -i 's/sstcp-frontend-h5:v[0-9.]*/sstcp-frontend-h5:v2.3.5/g' docker-compose.yml
+[2026-05-20 18:03:24] [INFO] Ensuring DATABASE_URL points to Alibaba Cloud RDS...
+[2026-05-20 18:03:24] [INFO] SSH> cd /opt/sstcp && sed -i 's|DATABASE_URL=.*|DATABASE_URL=postgresql://postgres:Sstcp%4013489132@101.35.134.211:5432/tq|g' docker-compose.yml
+[2026-05-20 18:03:24] [INFO] Backing up current docker-compose.yml...
+[2026-05-20 18:03:24] [INFO] SSH> cd /opt/sstcp && cp docker-compose.yml docker-compose.yml.bak.20260520-175205
+[2026-05-20 18:03:24] [INFO] Stopping old containers...
+[2026-05-20 18:03:24] [INFO] SSH> cd /opt/sstcp && docker compose down --remove-orphans
+[2026-05-20 18:03:26] [INFO]   Container sstcp-nginx Stopping
+[2026-05-20 18:03:26] [INFO]   Container sstcp-nginx Stopped
+[2026-05-20 18:03:26] [INFO]   Container sstcp-nginx Removing
+[2026-05-20 18:03:26] [INFO]   Container sstcp-nginx Removed
+[2026-05-20 18:03:26] [INFO]   Container sstcp-frontend-h5 Stopping
+[2026-05-20 18:03:26] [INFO]   Container sstcp-frontend-pc Stopping
+[2026-05-20 18:03:26] [INFO]   Container sstcp-frontend-h5 Stopped
+[2026-05-20 18:03:26] [INFO]   Container sstcp-frontend-h5 Removing
+[2026-05-20 18:03:26] [INFO]   Container sstcp-frontend-pc Stopped
+[2026-05-20 18:03:26] [INFO]   Container sstcp-frontend-pc Removing
+[2026-05-20 18:03:26] [INFO]   Container sstcp-frontend-h5 Removed
+[2026-05-20 18:03:26] [INFO]   Container sstcp-frontend-pc Removed
+[2026-05-20 18:03:26] [INFO]   Container sstcp-backend Stopping
+[2026-05-20 18:03:26] [INFO]   Container sstcp-backend Stopped
+[2026-05-20 18:03:26] [INFO]   Container sstcp-backend Removing
+[2026-05-20 18:03:26] [INFO]   Container sstcp-backend Removed
+[2026-05-20 18:03:26] [INFO]   Network sstcp_sstcp-network Removing
+[2026-05-20 18:03:26] [INFO]   Network sstcp_sstcp-network Removed
+[2026-05-20 18:03:27] [INFO] Running database migrations on RDS...
+[2026-05-20 18:03:27] [INFO] SSH> cd /opt/sstcp && docker compose run --rm -e DATABASE_URL='postgresql://postgres:Sstcp%4013489132@101.35.134.211:5432/tq' backend alembic upgrade head
+[2026-05-20 18:03:29] [INFO]   Network sstcp_sstcp-network Creating
+[2026-05-20 18:03:29] [INFO]   Network sstcp_sstcp-network Created
+[2026-05-20 18:03:29] [INFO]   Container sstcp-backend-run-4f3ad7a647f9 Creating
+[2026-05-20 18:03:29] [INFO]   Container sstcp-backend-run-4f3ad7a647f9 Created
+[2026-05-20 18:03:29] [INFO]   CORS 包含不安全的 HTTP 源: http://www.paidan.sstcp.top，生产环境建议仅使用 HTTPS
+[2026-05-20 18:03:29] [INFO]   CORS 包含不安全的 HTTP 源: http://paidan.sstcp.top，生产环境建议仅使用 HTTPS
+[2026-05-20 18:03:29] [INFO]   CORS 包含不安全的 HTTP 源: http://8.153.93.123，生产环境建议仅使用 HTTPS
+[2026-05-20 18:03:29] [INFO]   INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+[2026-05-20 18:03:29] [INFO]   INFO  [alembic.runtime.migration] Will assume transactional DDL.
+[2026-05-20 18:03:29] [INFO] Starting new containers...
+[2026-05-20 18:03:29] [INFO] SSH> cd /opt/sstcp && docker compose up -d
+[2026-05-20 18:03:30] [INFO]   Container sstcp-backend Creating
+[2026-05-20 18:03:30] [INFO]   Container sstcp-backend Created
+[2026-05-20 18:03:30] [INFO]   Container sstcp-frontend-pc Creating
+[2026-05-20 18:03:30] [INFO]   Container sstcp-frontend-h5 Creating
+[2026-05-20 18:03:30] [INFO]   Container sstcp-frontend-pc Created
+[2026-05-20 18:03:30] [INFO]   Container sstcp-frontend-h5 Created
+[2026-05-20 18:03:30] [INFO]   Container sstcp-nginx Creating
+[2026-05-20 18:03:30] [INFO]   Container sstcp-nginx Created
+[2026-05-20 18:03:30] [INFO]   Container sstcp-backend Starting
+[2026-05-20 18:03:30] [INFO]   Container sstcp-backend Started
+[2026-05-20 18:03:30] [INFO]   Container sstcp-frontend-pc Starting
+[2026-05-20 18:03:30] [INFO]   Container sstcp-frontend-h5 Starting
+[2026-05-20 18:03:30] [INFO]   Container sstcp-frontend-h5 Started
+[2026-05-20 18:03:30] [INFO]   Container sstcp-frontend-pc Started
+[2026-05-20 18:03:30] [INFO]   Container sstcp-nginx Starting
+[2026-05-20 18:03:30] [INFO]   Container sstcp-nginx Started
+[2026-05-20 18:03:30] [INFO] Cleaning up staging files...
+[2026-05-20 18:03:30] [INFO] SSH> rm -rf /opt/sstcp/deploy-staging
+[2026-05-20 18:03:31] [INFO] Cleaning up old Docker resources...
+[2026-05-20 18:03:31] [INFO] SSH> docker system prune -f
+[2026-05-20 18:03:31] [INFO]   Deleted Images:
+[2026-05-20 18:03:31] [INFO]   untagged: sha256:6f32bf1cbcc641862bea3c4943213b9e041c63629eaf2563f4f6209086a3a387
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:6f32bf1cbcc641862bea3c4943213b9e041c63629eaf2563f4f6209086a3a387
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:431a37b8a3d39d79ad54da6e0c17e96bda030ba02cb1296c8adb9e18f63060e3
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:23b7a5e89e11aade1ff0981933071c2fb904715c1b57ea031853cff17337f4f5
+[2026-05-20 18:03:31] [INFO]   untagged: sha256:c5ca904bb4ecf0a259183704d89aec6796fcfe19c9e852f3a1e8bf1286a2f3df
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:c5ca904bb4ecf0a259183704d89aec6796fcfe19c9e852f3a1e8bf1286a2f3df
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:5dd85be299fd1ef5e6fdbe1325d97c967b27e90b7832ce6735985a8f4230a0ac
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:bec295dc4f649dfbd0a9708e4fa059eebc86825d852e77b28e8797e37d5a9c07
+[2026-05-20 18:03:31] [INFO]   untagged: sha256:dcd5eee35397822d3266f5262331f763f46387391b4221a03388a957eaa32642
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:dcd5eee35397822d3266f5262331f763f46387391b4221a03388a957eaa32642
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:cdab87a17d25e3aa0f0a54e2dd42814167c6629c2fb8a6ca518cf78bf4e84d7a
+[2026-05-20 18:03:31] [INFO]   deleted: sha256:5aeed13de9b599d58091fcfc75843914e052160319ea38a57016f25f19517c76
+[2026-05-20 18:03:31] [INFO]   Total reclaimed space: 85.47MB
+[2026-05-20 18:03:31] [INFO] Removing old version images...
+[2026-05-20 18:03:31] [INFO] SSH> docker images | grep sstcp | grep -v 'v2.3.5' | awk '{print $3}' | xargs -r docker rmi -f 2>/dev/null || true
+[2026-05-20 18:03:32] [INFO]   WARNING: This output is designed for human readability. For machine-readable output, please use --format.
+[2026-05-20 18:03:32] [INFO] Server deployment commands executed
+[2026-05-20 18:03:32] [INFO] ========== Waiting for Services to Start ==========
+[2026-05-20 18:03:32] [INFO] Waiting for services... (0/120 seconds)
+[2026-05-20 18:03:42] [INFO] SSH> cd /opt/sstcp && docker compose ps --format json
+[2026-05-20 18:03:43] [INFO]   {"Command":"\"uvicorn app.main:ap…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"healthy","ID":"053814da417f","Image":"sstcp-backend:v2.3.5","Labels":"com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.service=backend,com.docker.compose.depends_on=,com.docker.compose.image=sha256:641de7aa79701809aa9027551b07d249edd156957a169e45f9fb17a8e22cc645,com.docker.compose.oneoff=False,com.docker.compose.version=5.1.3,com.docker.compose.config-hash=f71020be1e2572cfce5ea65685e07c8a9f8215a21355eef6dbcf70471152b2df,com.docker.compose.container-number=1,com.docker.compose.project=sstcp,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml","LocalVolumes":"2","Mounts":"sstcp_backend-…,sstcp_backend-…","Name":"sstcp-backend","Names":"sstcp-backend","Networks":"sstcp_sstcp-network","Ports":"127.0.0.1:8000-\u003e8000/tcp","Project":"sstcp","Publishers":[{"URL":"127.0.0.1","TargetPort":8000,"PublishedPort":8000,"Protocol":"tcp"}],"RunningFor":"14 seconds ago","Service":"backend","Size":"0B","State":"running","Status":"Up 13 seconds (healthy)"}
+[2026-05-20 18:03:43] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"starting","ID":"dd0c87785967","Image":"sstcp-frontend-h5:v2.3.5","Labels":"com.docker.compose.depends_on=backend:service_started:false,com.docker.compose.image=sha256:ba56665cc6ff6db830232a83d7c24cc24e751661183b3587748715760c31d2c5,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.service=frontend-h5,com.docker.compose.config-hash=ef98c7838e5d6b8a3e1d05a5efdb0878f8af98bba36046fc4ef93c7f7b143da7,com.docker.compose.container-number=1,com.docker.compose.oneoff=False,com.docker.compose.project=sstcp,com.docker.compose.version=5.1.3,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e","LocalVolumes":"0","Mounts":"","Name":"sstcp-frontend-h5","Names":"sstcp-frontend-h5","Networks":"sstcp_sstcp-network","Ports":"80/tcp","Project":"sstcp","Publishers":[{"URL":"","TargetPort":80,"PublishedPort":0,"Protocol":"tcp"}],"RunningFor":"14 seconds ago","Service":"frontend-h5","Size":"0B","State":"running","Status":"Up 13 seconds (health: starting)"}
+[2026-05-20 18:03:43] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"starting","ID":"24cf29a19042","Image":"sstcp-frontend-pc:v2.3.5","Labels":"com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.service=frontend-pc,com.docker.compose.version=5.1.3,com.docker.compose.config-hash=03794faf6649199f802643b397d94164da251db573e84ae149933a2a705a5400,com.docker.compose.depends_on=backend:service_started:false,com.docker.compose.image=sha256:280ab00f47bddfaf837330bff0acc22c497fffd1ecff28ddd384a250f8ebeef4,com.docker.compose.project=sstcp,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e,com.docker.compose.container-number=1","LocalVolumes":"0","Mounts":"","Name":"sstcp-frontend-pc","Names":"sstcp-frontend-pc","Networks":"sstcp_sstcp-network","Ports":"80/tcp","Project":"sstcp","Publishers":[{"URL":"","TargetPort":80,"PublishedPort":0,"Protocol":"tcp"}],"RunningFor":"14 seconds ago","Service":"frontend-pc","Size":"0B","State":"running","Status":"Up 13 seconds (health: starting)"}
+[2026-05-20 18:03:43] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:34 +0800 CST","ExitCode":0,"Health":"starting","ID":"90ca03c07061","Image":"nginx:1.25-alpine3.18","Labels":"com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.project.working_dir=/opt/sstcp,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e,com.docker.compose.config-hash=41758e299a3f3748faa93af4648bc285577c6e028d42a39db2b2eee938bdf1a5,com.docker.compose.container-number=1,com.docker.compose.project=sstcp,com.docker.compose.service=nginx,com.docker.compose.version=5.1.3,com.docker.compose.depends_on=backend:service_started:false,frontend-pc:service_started:false,frontend-h5:service_started:false,com.docker.compose.image=sha256:31bad00311cb5eeb8a6648beadcf67277a175da89989f14727420a80e2e76742,com.docker.compose.oneoff=False","LocalVolumes":"1","Mounts":"sstcp_certbot-…,/etc/letsencry…,/opt/sstcp/ngi…","Name":"sstcp-nginx","Names":"sstcp-nginx","Networks":"sstcp_sstcp-network","Ports":"0.0.0.0:80-\u003e80/tcp, [::]:80-\u003e80/tcp, 0.0.0.0:443-\u003e443/tcp, [::]:443-\u003e443/tcp","Project":"sstcp","Publishers":[{"URL":"0.0.0.0","TargetPort":80,"PublishedPort":80,"Protocol":"tcp"},{"URL":"::","TargetPort":80,"PublishedPort":80,"Protocol":"tcp"},{"URL":"0.0.0.0","TargetPort":443,"PublishedPort":443,"Protocol":"tcp"},{"URL":"::","TargetPort":443,"PublishedPort":443,"Protocol":"tcp"}],"RunningFor":"13 seconds ago","Service":"nginx","Size":"0B","State":"running","Status":"Up 12 seconds (health: starting)"}
+[2026-05-20 18:03:43] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-backend 2>/dev/null || echo 'not_found'
+[2026-05-20 18:03:43] [INFO]   healthy
+[2026-05-20 18:03:43] [INFO]   sstcp-backend status: healthy
+[2026-05-20 18:03:43] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-frontend-pc 2>/dev/null || echo 'not_found'
+[2026-05-20 18:03:44] [INFO]   starting
+[2026-05-20 18:03:44] [INFO]   sstcp-frontend-pc status: starting
+ (not healthy yet)
+[2026-05-20 18:03:44] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-frontend-h5 2>/dev/null || echo 'not_found'
+[2026-05-20 18:03:44] [INFO]   starting
+[2026-05-20 18:03:44] [INFO]   sstcp-frontend-h5 status: starting
+ (not healthy yet)
+[2026-05-20 18:03:44] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-nginx 2>/dev/null || echo 'not_found'
+[2026-05-20 18:03:44] [INFO]   starting
+[2026-05-20 18:03:44] [INFO]   sstcp-nginx status: starting
+ (not healthy yet)
+[2026-05-20 18:03:44] [INFO] Waiting for services... (10/120 seconds)
+[2026-05-20 18:03:54] [INFO] SSH> cd /opt/sstcp && docker compose ps --format json
+[2026-05-20 18:03:55] [INFO]   {"Command":"\"uvicorn app.main:ap…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"healthy","ID":"053814da417f","Image":"sstcp-backend:v2.3.5","Labels":"com.docker.compose.config-hash=f71020be1e2572cfce5ea65685e07c8a9f8215a21355eef6dbcf70471152b2df,com.docker.compose.container-number=1,com.docker.compose.depends_on=,com.docker.compose.image=sha256:641de7aa79701809aa9027551b07d249edd156957a169e45f9fb17a8e22cc645,com.docker.compose.oneoff=False,com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.service=backend,com.docker.compose.version=5.1.3,com.docker.compose.project=sstcp,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml","LocalVolumes":"2","Mounts":"sstcp_backend-…,sstcp_backend-…","Name":"sstcp-backend","Names":"sstcp-backend","Networks":"sstcp_sstcp-network","Ports":"127.0.0.1:8000-\u003e8000/tcp","Project":"sstcp","Publishers":[{"URL":"127.0.0.1","TargetPort":8000,"PublishedPort":8000,"Protocol":"tcp"}],"RunningFor":"27 seconds ago","Service":"backend","Size":"0B","State":"running","Status":"Up 26 seconds (healthy)"}
+[2026-05-20 18:03:55] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"starting","ID":"dd0c87785967","Image":"sstcp-frontend-h5:v2.3.5","Labels":"com.docker.compose.config-hash=ef98c7838e5d6b8a3e1d05a5efdb0878f8af98bba36046fc4ef93c7f7b143da7,com.docker.compose.depends_on=backend:service_started:false,com.docker.compose.image=sha256:ba56665cc6ff6db830232a83d7c24cc24e751661183b3587748715760c31d2c5,com.docker.compose.project=sstcp,com.docker.compose.service=frontend-h5,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e,com.docker.compose.container-number=1,com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.version=5.1.3","LocalVolumes":"0","Mounts":"","Name":"sstcp-frontend-h5","Names":"sstcp-frontend-h5","Networks":"sstcp_sstcp-network","Ports":"80/tcp","Project":"sstcp","Publishers":[{"URL":"","TargetPort":80,"PublishedPort":0,"Protocol":"tcp"}],"RunningFor":"27 seconds ago","Service":"frontend-h5","Size":"0B","State":"running","Status":"Up 25 seconds (health: starting)"}
+[2026-05-20 18:03:55] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"starting","ID":"24cf29a19042","Image":"sstcp-frontend-pc:v2.3.5","Labels":"maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e,com.docker.compose.config-hash=03794faf6649199f802643b397d94164da251db573e84ae149933a2a705a5400,com.docker.compose.container-number=1,com.docker.compose.depends_on=backend:service_started:false,com.docker.compose.oneoff=False,com.docker.compose.service=frontend-pc,com.docker.compose.image=sha256:280ab00f47bddfaf837330bff0acc22c497fffd1ecff28ddd384a250f8ebeef4,com.docker.compose.project=sstcp,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.version=5.1.3","LocalVolumes":"0","Mounts":"","Name":"sstcp-frontend-pc","Names":"sstcp-frontend-pc","Networks":"sstcp_sstcp-network","Ports":"80/tcp","Project":"sstcp","Publishers":[{"URL":"","TargetPort":80,"PublishedPort":0,"Protocol":"tcp"}],"RunningFor":"27 seconds ago","Service":"frontend-pc","Size":"0B","State":"running","Status":"Up 25 seconds (health: starting)"}
+[2026-05-20 18:03:55] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:34 +0800 CST","ExitCode":0,"Health":"starting","ID":"90ca03c07061","Image":"nginx:1.25-alpine3.18","Labels":"maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e,com.docker.compose.config-hash=41758e299a3f3748faa93af4648bc285577c6e028d42a39db2b2eee938bdf1a5,com.docker.compose.oneoff=False,com.docker.compose.project=sstcp,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.service=nginx,com.docker.compose.container-number=1,com.docker.compose.depends_on=backend:service_started:false,frontend-pc:service_started:false,frontend-h5:service_started:false,com.docker.compose.image=sha256:31bad00311cb5eeb8a6648beadcf67277a175da89989f14727420a80e2e76742,com.docker.compose.version=5.1.3","LocalVolumes":"1","Mounts":"/etc/letsencry…,/opt/sstcp/ngi…,sstcp_certbot-…","Name":"sstcp-nginx","Names":"sstcp-nginx","Networks":"sstcp_sstcp-network","Ports":"0.0.0.0:80-\u003e80/tcp, [::]:80-\u003e80/tcp, 0.0.0.0:443-\u003e443/tcp, [::]:443-\u003e443/tcp","Project":"sstcp","Publishers":[{"URL":"0.0.0.0","TargetPort":80,"PublishedPort":80,"Protocol":"tcp"},{"URL":"::","TargetPort":80,"PublishedPort":80,"Protocol":"tcp"},{"URL":"0.0.0.0","TargetPort":443,"PublishedPort":443,"Protocol":"tcp"},{"URL":"::","TargetPort":443,"PublishedPort":443,"Protocol":"tcp"}],"RunningFor":"26 seconds ago","Service":"nginx","Size":"0B","State":"running","Status":"Up 25 seconds (health: starting)"}
+[2026-05-20 18:03:55] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-backend 2>/dev/null || echo 'not_found'
+[2026-05-20 18:03:56] [INFO]   healthy
+[2026-05-20 18:03:56] [INFO]   sstcp-backend status: healthy
+[2026-05-20 18:03:56] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-frontend-pc 2>/dev/null || echo 'not_found'
+[2026-05-20 18:03:56] [INFO]   starting
+[2026-05-20 18:03:56] [INFO]   sstcp-frontend-pc status: starting
+ (not healthy yet)
+[2026-05-20 18:03:56] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-frontend-h5 2>/dev/null || echo 'not_found'
+[2026-05-20 18:03:56] [INFO]   starting
+[2026-05-20 18:03:56] [INFO]   sstcp-frontend-h5 status: starting
+ (not healthy yet)
+[2026-05-20 18:03:56] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-nginx 2>/dev/null || echo 'not_found'
+[2026-05-20 18:03:57] [INFO]   starting
+[2026-05-20 18:03:57] [INFO]   sstcp-nginx status: starting
+ (not healthy yet)
+[2026-05-20 18:03:57] [INFO] Waiting for services... (20/120 seconds)
+[2026-05-20 18:04:07] [INFO] SSH> cd /opt/sstcp && docker compose ps --format json
+[2026-05-20 18:04:07] [INFO]   {"Command":"\"uvicorn app.main:ap…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"healthy","ID":"053814da417f","Image":"sstcp-backend:v2.3.5","Labels":"com.docker.compose.container-number=1,com.docker.compose.depends_on=,com.docker.compose.image=sha256:641de7aa79701809aa9027551b07d249edd156957a169e45f9fb17a8e22cc645,com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.service=backend,com.docker.compose.config-hash=f71020be1e2572cfce5ea65685e07c8a9f8215a21355eef6dbcf70471152b2df,com.docker.compose.project=sstcp,com.docker.compose.version=5.1.3","LocalVolumes":"2","Mounts":"sstcp_backend-…,sstcp_backend-…","Name":"sstcp-backend","Names":"sstcp-backend","Networks":"sstcp_sstcp-network","Ports":"127.0.0.1:8000-\u003e8000/tcp","Project":"sstcp","Publishers":[{"URL":"127.0.0.1","TargetPort":8000,"PublishedPort":8000,"Protocol":"tcp"}],"RunningFor":"39 seconds ago","Service":"backend","Size":"0B","State":"running","Status":"Up 37 seconds (healthy)"}
+[2026-05-20 18:04:07] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"healthy","ID":"dd0c87785967","Image":"sstcp-frontend-h5:v2.3.5","Labels":"com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.service=frontend-h5,com.docker.compose.version=5.1.3,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e,com.docker.compose.container-number=1,com.docker.compose.depends_on=backend:service_started:false,com.docker.compose.image=sha256:ba56665cc6ff6db830232a83d7c24cc24e751661183b3587748715760c31d2c5,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.config-hash=ef98c7838e5d6b8a3e1d05a5efdb0878f8af98bba36046fc4ef93c7f7b143da7,com.docker.compose.oneoff=False,com.docker.compose.project=sstcp","LocalVolumes":"0","Mounts":"","Name":"sstcp-frontend-h5","Names":"sstcp-frontend-h5","Networks":"sstcp_sstcp-network","Ports":"80/tcp","Project":"sstcp","Publishers":[{"URL":"","TargetPort":80,"PublishedPort":0,"Protocol":"tcp"}],"RunningFor":"39 seconds ago","Service":"frontend-h5","Size":"0B","State":"running","Status":"Up 37 seconds (healthy)"}
+[2026-05-20 18:04:07] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:33 +0800 CST","ExitCode":0,"Health":"healthy","ID":"24cf29a19042","Image":"sstcp-frontend-pc:v2.3.5","Labels":"com.docker.compose.oneoff=False,com.docker.compose.project=sstcp,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.project.working_dir=/opt/sstcp,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e,com.docker.compose.depends_on=backend:service_started:false,com.docker.compose.image=sha256:280ab00f47bddfaf837330bff0acc22c497fffd1ecff28ddd384a250f8ebeef4,com.docker.compose.service=frontend-pc,com.docker.compose.version=5.1.3,com.docker.compose.config-hash=03794faf6649199f802643b397d94164da251db573e84ae149933a2a705a5400,com.docker.compose.container-number=1","LocalVolumes":"0","Mounts":"","Name":"sstcp-frontend-pc","Names":"sstcp-frontend-pc","Networks":"sstcp_sstcp-network","Ports":"80/tcp","Project":"sstcp","Publishers":[{"URL":"","TargetPort":80,"PublishedPort":0,"Protocol":"tcp"}],"RunningFor":"39 seconds ago","Service":"frontend-pc","Size":"0B","State":"running","Status":"Up 37 seconds (healthy)"}
+[2026-05-20 18:04:07] [INFO]   {"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-05-20 18:03:34 +0800 CST","ExitCode":0,"Health":"healthy","ID":"90ca03c07061","Image":"nginx:1.25-alpine3.18","Labels":"com.docker.compose.config-hash=41758e299a3f3748faa93af4648bc285577c6e028d42a39db2b2eee938bdf1a5,com.docker.compose.depends_on=backend:service_started:false,frontend-pc:service_started:false,frontend-h5:service_started:false,com.docker.compose.image=sha256:31bad00311cb5eeb8a6648beadcf67277a175da89989f14727420a80e2e76742,com.docker.compose.project.working_dir=/opt/sstcp,com.docker.compose.service=nginx,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e,com.docker.compose.container-number=1,com.docker.compose.oneoff=False,com.docker.compose.project=sstcp,com.docker.compose.project.config_files=/opt/sstcp/docker-compose.yml,com.docker.compose.version=5.1.3","LocalVolumes":"1","Mounts":"/etc/letsencry…,/opt/sstcp/ngi…,sstcp_certbot-…","Name":"sstcp-nginx","Names":"sstcp-nginx","Networks":"sstcp_sstcp-network","Ports":"0.0.0.0:80-\u003e80/tcp, [::]:80-\u003e80/tcp, 0.0.0.0:443-\u003e443/tcp, [::]:443-\u003e443/tcp","Project":"sstcp","Publishers":[{"URL":"0.0.0.0","TargetPort":80,"PublishedPort":80,"Protocol":"tcp"},{"URL":"::","TargetPort":80,"PublishedPort":80,"Protocol":"tcp"},{"URL":"0.0.0.0","TargetPort":443,"PublishedPort":443,"Protocol":"tcp"},{"URL":"::","TargetPort":443,"PublishedPort":443,"Protocol":"tcp"}],"RunningFor":"38 seconds ago","Service":"nginx","Size":"0B","State":"running","Status":"Up 37 seconds (healthy)"}
+[2026-05-20 18:04:07] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-backend 2>/dev/null || echo 'not_found'
+[2026-05-20 18:04:08] [INFO]   healthy
+[2026-05-20 18:04:08] [INFO]   sstcp-backend status: healthy
+[2026-05-20 18:04:08] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-frontend-pc 2>/dev/null || echo 'not_found'
+[2026-05-20 18:04:08] [INFO]   healthy
+[2026-05-20 18:04:08] [INFO]   sstcp-frontend-pc status: healthy
+[2026-05-20 18:04:08] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-frontend-h5 2>/dev/null || echo 'not_found'
+[2026-05-20 18:04:08] [INFO]   healthy
+[2026-05-20 18:04:08] [INFO]   sstcp-frontend-h5 status: healthy
+[2026-05-20 18:04:08] [INFO] SSH> docker inspect --format='{{.State.Health.Status}}' sstcp-nginx 2>/dev/null || echo 'not_found'
+[2026-05-20 18:04:09] [INFO]   healthy
+[2026-05-20 18:04:09] [INFO]   sstcp-nginx status: healthy
+[2026-05-20 18:04:09] [INFO] All services are healthy!
+[2026-05-20 18:04:09] [INFO] ========== Verifying Deployment ==========
+[2026-05-20 18:04:09] [INFO] Checking backend health endpoint...
+[2026-05-20 18:04:09] [INFO] SSH> curl -sf http://localhost:8000/api/v1/health 2>&1 || echo 'HEALTH_CHECK_FAILED'
+[2026-05-20 18:04:09] [INFO]   {"status":"healthy","timestamp":"2026-05-20T10:04:13.797717","version":"2.3.5","database":"healthy","async_db":true}
+[2026-05-20 18:04:09] [INFO] Backend health check PASSED
+[2026-05-20 18:04:09] [INFO] Checking PC frontend...
+[2026-05-20 18:04:09] [INFO] SSH> curl -sf http://localhost/ -o /dev/null -w '%{http_code}' -H 'Host: www.paidan.sstcp.top' 2>&1 || echo 'PC_CHECK_FAILED'
+[2026-05-20 18:04:09] [INFO]   301
+[2026-05-20 18:04:09] [INFO] PC frontend check PASSED
+[2026-05-20 18:04:09] [INFO] Checking H5 frontend...
+[2026-05-20 18:04:09] [INFO] SSH> curl -sf http://localhost/h5/ -o /dev/null -w '%{http_code}' -H 'Host: www.paidan.sstcp.top' 2>&1 || echo 'H5_CHECK_FAILED'
+[2026-05-20 18:04:10] [INFO]   301
+[2026-05-20 18:04:10] [INFO] H5 frontend check PASSED
+[2026-05-20 18:04:10] [INFO] Checking nginx reverse proxy...
+[2026-05-20 18:04:10] [INFO] SSH> curl -sf http://localhost/api/v1/health -o /dev/null -w '%{http_code}' -L 2>&1 || echo 'NGINX_CHECK_FAILED'
+[2026-05-20 18:04:10] [INFO]   200
+[2026-05-20 18:04:10] [INFO] Nginx reverse proxy check PASSED
+[2026-05-20 18:04:10] [INFO] Checking database connectivity to Alibaba Cloud RDS...
+[2026-05-20 18:04:10] [WARN] DB connectivity check skipped (DB_PASSWORD/DB_HOST not set)
+[2026-05-20 18:04:10] [INFO] Checking container resource usage...
+[2026-05-20 18:04:10] [INFO] SSH> docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'
+[2026-05-20 18:04:12] [INFO]   NAME                       CPU %     MEM USAGE / LIMIT
+[2026-05-20 18:04:12] [INFO]   sstcp-nginx                0.00%     7.438MiB / 256MiB
+[2026-05-20 18:04:12] [INFO]   sstcp-frontend-h5          0.00%     4.156MiB / 128MiB
+[2026-05-20 18:04:12] [INFO]   sstcp-frontend-pc          0.00%     3.113MiB / 128MiB
+[2026-05-20 18:04:12] [INFO]   sstcp-backend              0.09%     140.8MiB / 2GiB
+[2026-05-20 18:04:13] [INFO]   gongchengguanli-frontend   0.00%     6.434MiB / 3.417GiB
+[2026-05-20 18:04:13] [INFO]   gongchengguanli-backend    0.07%     788.9MiB / 3.417GiB
+[2026-05-20 18:04:13] [INFO]   gongchengguanli-promtail   0.13%     41.21MiB / 3.417GiB
+[2026-05-20 18:04:13] [INFO]   gongchengguanli-redis      0.38%     21.36MiB / 3.417GiB
+[2026-05-20 18:04:13] [INFO]   gongchengguanli-loki       2.76%     54.2MiB / 3.417GiB
+[2026-05-20 18:04:13] [INFO] All verification checks PASSED!
+[2026-05-20 18:04:13] [INFO] DEPLOYMENT SUCCESSFUL! All services are running correctly.
+[2026-05-20 18:04:13] [INFO] ========== Deployment Report ==========
+[2026-05-20 18:04:13] [INFO] Version: v2.3.5
+[2026-05-20 18:04:13] [INFO] Timestamp: 20260520-175205
+[2026-05-20 18:04:13] [INFO] Server: 8.153.95.31
+[2026-05-20 18:04:13] [INFO] Overall Status: SUCCESS
+[2026-05-20 18:04:13] [INFO] Access URLs:
+[2026-05-20 18:04:13] [INFO]   PC Frontend: http://8.153.95.31
+[2026-05-20 18:04:13] [INFO]   H5 Frontend: http://8.153.95.31/h5/
+[2026-05-20 18:04:13] [INFO]   API Docs: http://8.153.95.31/api/docs
+[2026-05-20 18:04:13] [INFO]   Health Check: http://8.153.95.31/api/v1/health
+[2026-05-20 18:04:13] [INFO] ===========================================
+[2026-05-20 18:04:13] [INFO] Report saved to: D:\SSTCP_XIANGMU\paidan\deploy-report-20260520-175205.txt
+[2026-05-20 18:04:13] [INFO] Cleaning up local tar files...

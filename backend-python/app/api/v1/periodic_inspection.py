@@ -62,6 +62,7 @@ def get_periodic_inspection_list(
     inspection_id: str | None = Query(None, description="Inspection ID (fuzzy search)"),
     status: str | None = Query(None, description="Status"),
     statuses: str | None = Query(None, description="Multiple statuses (comma-separated)"),
+    year: int | None = Query(None, description="Year filter for plan_start_date"),
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
@@ -80,7 +81,7 @@ def get_periodic_inspection_list(
 
     items, total = service.get_all(
         page, size, project_name, client_name, inspection_id, status, maintenance_personnel,
-        statuses=status_list
+        statuses=status_list, year=year
     )
 
     if not items:
@@ -243,12 +244,24 @@ def approve_periodic_inspection(
 def delete_periodic_inspection(
     id: int,
     db: Session = Depends(get_db),
-    user_info: UserInfo = Depends(get_manager_user)
+    user_info: UserInfo = Depends(get_current_user_required)
 ):
     """
     删除定期巡检（软删除）
-    需要管理员或部门经理权限
+    管理员或部门经理可删除任何状态的工单
+    提交人仅可删除已退回状态的工单
     """
     service = PeriodicInspectionService(db)
+    logger.info(f"[删除权限校验] 定期巡检 id={id}, 操作人={user_info.name}(role={user_info.role}), is_manager={user_info.is_manager}")
+    if not user_info.is_manager:
+        inspection = service.get_by_id(id)
+        logger.info(f"[删除权限校验] 非管理员: 工单提交人={inspection.maintenance_personnel}, 当前用户={user_info.name}, 工单状态={inspection.status}")
+        if inspection.maintenance_personnel != user_info.name:
+            logger.warning(f"[删除权限校验] 拒绝: 用户{user_info.name}不是工单提交人{inspection.maintenance_personnel}")
+            raise HTTPException(status_code=403, detail="权限不足，只能删除自己提交的工单")
+        if inspection.status != '已退回':
+            logger.warning(f"[删除权限校验] 拒绝: 工单状态为{inspection.status}，仅允许删除已退回状态")
+            raise HTTPException(status_code=403, detail="只能删除已退回状态的工单")
+    logger.info(f"[删除权限校验] 通过: 用户{user_info.name}可以删除定期巡检 id={id}")
     service.delete(id, user_info.id, user_info.name)
-    return ApiResponse.success(None, "Deleted successfully")
+    return ApiResponse.success(None, "删除成功")

@@ -1,0 +1,24 @@
+﻿[2026-05-20 17:40:48] [INFO] ============================================
+[2026-05-20 17:40:48] [INFO]   SSTCP Docker Build & Deploy Pipeline
+[2026-05-20 17:40:48] [INFO]   Version: v2.3.5
+[2026-05-20 17:40:48] [INFO]   Scheduled Time: 2026-05-20 17:40:48
+[2026-05-20 17:40:48] [INFO] ============================================
+[2026-05-20 17:40:49] [INFO] Docker is running
+[2026-05-20 17:40:49] [INFO] ========== Building Backend Image ==========
+[2026-05-20 17:43:59] [INFO] Backend image built successfully: sstcp-backend:v2.3.5
+[2026-05-20 17:43:59] [INFO] ========== Building PC Frontend Image ==========
+[2026-05-20 17:51:08] [ERROR] PC Frontend build failed: PC Frontend build failed
+[2026-05-20 17:51:08] [INFO] ========== Deployment Report ==========
+[2026-05-20 17:51:08] [INFO] Version: v2.3.5
+[2026-05-20 17:51:08] [INFO] Timestamp: 20260520-174048
+[2026-05-20 17:51:08] [INFO] Server: 8.153.95.31
+[2026-05-20 17:51:08] [INFO] Overall Status: FAILED
+[2026-05-20 17:51:08] [INFO] Issues Found: pc_frontend_build_failed
+[2026-05-20 17:51:08] [INFO] Auto-Fix Result: FAILED
+[2026-05-20 17:51:08] [INFO] Access URLs:
+[2026-05-20 17:51:08] [INFO]   PC Frontend: http://8.153.95.31
+[2026-05-20 17:51:08] [INFO]   H5 Frontend: http://8.153.95.31/h5/
+[2026-05-20 17:51:08] [INFO]   API Docs: http://8.153.95.31/api/docs
+[2026-05-20 17:51:08] [INFO]   Health Check: http://8.153.95.31/api/v1/health
+[2026-05-20 17:51:08] [INFO] ===========================================
+[2026-05-20 17:51:08] [INFO] Report saved to: D:\SSTCP_XIANGMU\paidan\deploy-report-20260520-174048.txt

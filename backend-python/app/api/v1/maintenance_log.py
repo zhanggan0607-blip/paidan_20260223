@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -442,7 +442,7 @@ def get_maintenance_log_operation_logs(
 
 
 class RejectRequest(BaseModel):
-    reject_reason: str
+    reject_reason: str = Field(..., min_length=10, max_length=500, description="退回原因，10-500字符")
 
 
 @router.post("/{id}/reject", response_model=ApiResponse)
@@ -456,12 +456,22 @@ def reject_maintenance_log(
     退回维保日志
     需要管理员或部门经理权限
     """
+    from app.utils.work_order_utils import validate_reject_reason
+
     log = db.query(MaintenanceLog).filter(MaintenanceLog.id == id, MaintenanceLog.is_deleted == False).first()
     if not log:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="维保日志不存在"
         )
+
+    if log.status == 'rejected':
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="该维保日志已退回，无法重复退回"
+        )
+
+    validate_reject_reason(dto.reject_reason)
 
     operator_name = user_info.name
 

@@ -94,4 +94,5 @@ export interface TemporaryRepairQueryParams {
   repair_id?: string
   status?: string
   statuses?: string
+  year?: number
 }

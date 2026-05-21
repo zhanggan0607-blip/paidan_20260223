@@ -100,6 +100,12 @@
                 @click.prevent="handleReject(item)"
               >退回</a>
               <a
+                v-if="isAdmin && item.status === WORK_STATUS.PENDING_CONFIRM"
+                href="#"
+                class="action-link action-approve"
+                @click.prevent="handleApprove(item)"
+              >审批通过</a>
+              <a
                 v-if="canRecallWork(item)"
                 href="#"
                 class="action-link action-recall"
@@ -111,6 +117,12 @@
                 class="action-link action-export"
                 @click.prevent="handleExport(item)"
               >导出</a>
+              <a
+                v-if="canDeleteWork(item)"
+                href="#"
+                class="action-link action-delete"
+                @click.prevent="handleDelete(item)"
+              >删除</a>
             </td>
           </tr>
         </tbody>
@@ -578,6 +590,12 @@ export default defineComponent({
       if (item.status !== WORK_STATUS.PENDING_CONFIRM) return false
       if (isAdmin.value) return true
       return item.maintenance_personnel === currentUserName.value
+    }
+
+    const canDeleteWork = (item: InspectionItem): boolean => {
+      if (isAdmin.value) return true
+      if (item.status === WORK_STATUS.RETURNED && item.maintenance_personnel === currentUserName.value) return true
+      return false
     }
 
     const inspectionData = ref<InspectionItem[]>([])
@@ -1066,6 +1084,25 @@ export default defineComponent({
       showRejectModal.value = true
     }
 
+    const handleApprove = async (item: InspectionItem) => {
+      if (!confirm('确认审批通过此工单？')) return
+      saving.value = true
+      try {
+        const response = await periodicInspectionService.approve(item.id, true)
+        if (response.code === 200) {
+          showToast('审批通过', 'success')
+          await loadData()
+        } else {
+          showToast(response.message || '审批失败', 'error')
+        }
+      } catch (error: any) {
+        console.error('审批失败:', error)
+        showToast(error.response?.data?.detail || '审批失败，请检查网络连接', 'error')
+      } finally {
+        saving.value = false
+      }
+    }
+
     const handleRecall = async (item: InspectionItem) => {
       if (!confirm('确认撤回此工单？撤回后可继续编辑。')) return
       try {
@@ -1079,6 +1116,22 @@ export default defineComponent({
       } catch (error) {
         console.error('撤回失败:', error)
         showToast('撤回失败', 'error')
+      }
+    }
+
+    const handleDelete = async (item: InspectionItem) => {
+      if (!confirm(`确定要删除工单「${item.inspection_id}」吗？此操作不可恢复。`)) return
+      try {
+        const response = await periodicInspectionService.delete(item.id)
+        if (response.code === 200) {
+          showToast('删除成功', 'success')
+          await loadData()
+        } else {
+          showToast(response.message || '删除失败', 'error')
+        }
+      } catch (error) {
+        console.error('删除失败:', error)
+        showToast('删除失败', 'error')
       }
     }
 
@@ -1239,9 +1292,12 @@ export default defineComponent({
       handleExport,
       handleEdit,
       handleReject,
+      handleApprove,
       handleRecall,
+      handleDelete,
       canEditWork,
       canRecallWork,
+      canDeleteWork,
       closeRejectModal,
       confirmReject,
       handleSearch,
@@ -1439,6 +1495,30 @@ export default defineComponent({
 
 .action-export {
   color: var(--color-primary);
+}
+
+.action-reject {
+  color: var(--color-danger);
+}
+
+.action-reject:hover {
+  color: #c53030;
+}
+
+.action-delete {
+  color: var(--color-danger);
+}
+
+.action-delete:hover {
+  color: var(--color-danger);
+}
+
+.action-approve {
+  color: var(--color-success);
+}
+
+.action-approve:hover {
+  color: #45a049;
 }
 
 .status-badge {

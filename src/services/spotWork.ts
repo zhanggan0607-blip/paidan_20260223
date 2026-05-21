@@ -26,6 +26,13 @@ class SpotWorkService extends CrudService<SpotWork> {
     return await this.http.post(API_ENDPOINTS.SPOT_WORK.RECALL(id))
   }
 
+  async approve(id: number, approved: boolean = true, rejectReason?: string): Promise<ApiResponse<SpotWork>> {
+    return await this.http.post(API_ENDPOINTS.SPOT_WORK.APPROVE(id), {
+      approved,
+      reject_reason: rejectReason,
+    })
+  }
+
   async saveWorkers(data: {
     project_id?: string
     project_name?: string

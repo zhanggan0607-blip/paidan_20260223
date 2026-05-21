@@ -34,7 +34,8 @@ class SpotWorkRepository(BaseRepository[SpotWork]):
         status: str | None = None,
         maintenance_personnel: str | None = None,
         client_name: str | None = None,
-        statuses: list[str] | None = None
+        statuses: list[str] | None = None,
+        year: int | None = None
     ) -> tuple[list[SpotWork], int]:
         try:
             query = self.db.query(SpotWork).filter(SpotWork.is_deleted == False)
@@ -56,6 +57,12 @@ class SpotWorkRepository(BaseRepository[SpotWork]):
 
             if client_name:
                 query = query.filter(SpotWork.client_name.like(f'%{self.escape_like(client_name)}%', escape='\\'))
+
+            if year:
+                from datetime import datetime
+                year_start = datetime(year, 1, 1)
+                year_end = datetime(year, 12, 31, 23, 59, 59)
+                query = query.filter(SpotWork.plan_start_date >= year_start, SpotWork.plan_start_date <= year_end)
 
             total = query.count()
             items = query.order_by(SpotWork.created_at.desc(), SpotWork.id.desc()).offset(page * size).limit(size).all()

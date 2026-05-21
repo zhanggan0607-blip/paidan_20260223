@@ -1018,6 +1018,37 @@ const handleResubmit = async () => {
   }
 }
 
+const handleDeleteWorkOrder = async () => {
+  try {
+    await showConfirmDialog({
+      title: '确认删除',
+      message: '确定要删除该工单吗？删除后不可恢复。',
+      confirmButtonText: '删除',
+      confirmButtonColor: '#ee0a24',
+    })
+
+    showLoadingToast({ message: '删除中...', forbidClick: true })
+    const response = await periodicInspectionService.delete(detail.value?.id!)
+    if (response.code === 200) {
+      showSuccessToast('删除成功')
+      router.push('/periodic-inspection')
+    } else {
+      showFailToast(response.message || '删除失败')
+    }
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
+      if (error.response?.data?.detail) {
+        showFailToast(error.response.data.detail)
+      } else {
+        showFailToast('删除失败')
+      }
+    }
+  } finally {
+    closeToast()
+  }
+}
+
 /**
  * 审批通过
  */
@@ -1468,6 +1499,14 @@ watch(
           size="large"
           @click="handleResubmit"
         >重新提交</van-button>
+        <van-button
+          v-if="detail?.status === WORK_STATUS.RETURNED"
+          type="default"
+          size="large"
+          plain
+          style="color: #ee0a24; border-color: #ee0a24;"
+          @click="handleDeleteWorkOrder"
+        >删除工单</van-button>
         <van-button
           v-else
           type="primary"

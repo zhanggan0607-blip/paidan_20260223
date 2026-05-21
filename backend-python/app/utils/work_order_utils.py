@@ -81,6 +81,13 @@ def approve_work_order(
     user_info: UserInfo,
     partial_update_class: type
 ):
+    existing = service.get_by_id(id)
+    if existing.status != WorkOrderStatus.PENDING_CONFIRM.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="只有待确认状态的工单才能审批"
+        )
+
     if dto.approved:
         entity = service.partial_update(
             id,

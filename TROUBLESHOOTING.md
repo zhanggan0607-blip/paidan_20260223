@@ -5,6 +5,90 @@
 
 ---
 
+## 2026-05-20 修复：工单审批6项问题全面修复
+
+### 类型
+修复（2项严重 + 2项中等 + 2项低优先级 + 1项额外发现）
+
+### 概要
+工单审批流程存在6项问题，全部修复并部署到测试服务器(8.153.95.31)和生产服务器(8.153.93.123)。
+
+### 修复明细
+
+**问题1 🔴严重：退回原因未保存到数据库**
+- 根因：SpotWorkService/TemporaryRepairService/PeriodicInspectionService 的 `partial_update()` 方法缺少 `reject_reason` 字段处理
+- 修复：三个Service均添加 `if dto.reject_reason is not None: existing_xxx.reject_reason = dto.reject_reason`
+
+**问题2 🔴严重：审批接口缺少状态校验**
+- 根因：`approve_work_order()` 函数不校验工单当前状态，允许非"待确认"状态工单被审批
+- 修复：在 `approve_work_order` 开头添加 `existing = service.get_by_id(id)` + 状态校验，只允许"待确认"状态审批
+
+**问题3 🟡中等：维保日志退回缺少校验**
+- 根因：`POST /{id}/reject` 路由直接操作ORM，无退回原因长度校验、无状态校验
+- 修复：添加 `validate_reject_reason()` 调用、重复退回校验、Schema添加 `min_length=10, max_length=500`
+
+**问题4 🟡中等：PC端缺少审批通过按钮**
+- 根因：PC端4个列表页（零星用工/临时维修/定期巡检/周报）只有"退回"按钮，无"审批通过"按钮
+- 修复：4个页面添加"审批通过"按钮 + `handleApprove` 处理函数 + CSS样式；3个PC端Service添加 `approve()` 方法
+
+**问题5 🟢低：维保周报退回原因无长度校验**
+- 根因：`WeeklyReportApprove` schema 的 `reject_reason` 无长度限制
+- 修复：添加 `Field(None, max_length=500, description="退回原因")`；前端添加10-500字符校验
+
+**问题6 🟢低：PC端维保日志退回原因无长度校验**
+- 根因：`MaintenanceLogList.vue` 退回弹窗只校验非空
+- 修复：添加10-500字符长度校验 + placeholder提示
+
+**额外修复：PC端Service recall方法 this.http bug**
+- 根因：`temporaryRepairService.recall()` 和 `periodicInspectionService.recall()` 使用了不存在的 `this.http`
+- 修复：改为 `request.post()`
+
+### 涉及文件
+- `backend-python/app/utils/work_order_utils.py` - 审批状态校验
+- `backend-python/app/services/spot_work.py` - reject_reason处理
+- `backend-python/app/services/temporary_repair.py` - reject_reason处理
+- `backend-python/app/services/periodic_inspection.py` - reject_reason处理
+- `backend-python/app/api/v1/maintenance_log.py` - 退回校验增强
+- `backend-python/app/schemas/weekly_report.py` - 退回原因长度限制
+- `src/views/SpotWorkManagement.vue` - 审批通过按钮
+- `src/views/TemporaryRepairQuery.vue` - 审批通过按钮
+- `src/views/PeriodicInspectionQuery.vue` - 审批通过按钮
+- `src/views/WeeklyReportList.vue` - 审批通过按钮 + 退回原因校验
+- `src/views/MaintenanceLogList.vue` - 退回原因长度校验
+- `src/services/spotWork.ts` - approve方法
+- `src/services/temporaryRepair.ts` - approve方法 + recall修复
+- `src/services/periodicInspection.ts` - approve方法 + recall修复
+
+---
+
+## 2026-05-20 修复：工单审批退回原因未保存到数据库
+
+### 类型
+修复（严重）
+
+### 概要
+零星用工、临时维修、定期巡检三种工单类型在审批退回时，管理员输入的退回原因(reject_reason)未被保存到数据库，导致被退回的员工看不到退回原因。
+
+### 核心根因
+三个Service层的`partial_update()`方法都缺少对`reject_reason`字段的处理：
+1. `SpotWorkService.partial_update()` - [spot_work.py#L264-L265](backend-python/app/services/spot_work.py#L264-L265)
+2. `TemporaryRepairService.partial_update()` - [temporary_repair.py#L324-L325](backend-python/app/services/temporary_repair.py#L24-L325)
+3. `PeriodicInspectionService.partial_update()` - [periodic_inspection.py#L312-L313](backend-python/app/services/periodic_inspection.py#L312-L313)
+
+### 明细
+- **影响范围**：H5端通过`POST /{id}/approve`审批退回、PC端通过`PATCH /{id}`退回，两种方式传入的`reject_reason`都会丢失
+- **对比**：维保周报(WeeklyReport)的`reject()`方法直接设置`report.reject_reason = reject_reason`，所以周报退回原因正常
+- **修复方式**：在每个Service的`partial_update()`方法中添加：
+```python
+if dto.reject_reason is not None:
+    existing_work.reject_reason = dto.reject_reason
+```
+
+### 验证方法
+通过API测试：调用审批退回接口后，查询工单详情确认`reject_reason`字段有值
+
+---
+
 ## 2026-05-17 修复：身份证照片不识别身份证号和签发机关
 
 ### 类型

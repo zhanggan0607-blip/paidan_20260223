@@ -83,4 +83,11 @@ export const periodicInspectionService = {
   async recall(id: number): Promise<ApiResponse<PeriodicInspection>> {
     return await request.post(API_ENDPOINTS.PERIODIC_INSPECTION.RECALL(id))
   },
+
+  async approve(id: number, approved: boolean = true, rejectReason?: string): Promise<ApiResponse<PeriodicInspection>> {
+    return await request.post(API_ENDPOINTS.PERIODIC_INSPECTION.APPROVE(id), {
+      approved,
+      reject_reason: rejectReason,
+    })
+  },
 }

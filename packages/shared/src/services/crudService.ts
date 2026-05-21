@@ -17,27 +17,27 @@ export class CrudService<T> {
     this.basePath = basePath
   }
 
-  async getList(params?: Record<string, unknown>): Promise<ApiResponse> {
+  async getList(params?: Record<string, unknown>): Promise<ApiResponse<T[]>> {
     return await this.http.get(this.basePath, { params })
   }
 
-  async getById(id: string | number): Promise<ApiResponse> {
+  async getById(id: string | number): Promise<ApiResponse<T>> {
     return await this.http.get(`${this.basePath}/${id}`)
   }
 
-  async create(data: Partial<T>): Promise<ApiResponse> {
+  async create(data: Partial<T>): Promise<ApiResponse<T>> {
     return await this.http.post(this.basePath, data)
   }
 
-  async update(id: string | number, data: Partial<T>): Promise<ApiResponse> {
+  async update(id: string | number, data: Partial<T>): Promise<ApiResponse<T>> {
     return await this.http.put(`${this.basePath}/${id}`, data)
   }
 
-  async patch(id: string | number, data: Partial<T>): Promise<ApiResponse> {
+  async patch(id: string | number, data: Partial<T>): Promise<ApiResponse<T>> {
     return await this.http.patch(`${this.basePath}/${id}`, data)
   }
 
-  async delete(id: string | number): Promise<ApiResponse> {
+  async delete(id: string | number): Promise<ApiResponse<null>> {
     return await this.http.delete(`${this.basePath}/${id}`)
   }
 }

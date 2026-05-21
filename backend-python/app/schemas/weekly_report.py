@@ -1,6 +1,6 @@
 
 import json
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 def _parse_images(v):
@@ -59,7 +59,7 @@ class WeeklyReportUpdate(BaseModel):
 
 class WeeklyReportApprove(BaseModel):
     approved: bool
-    reject_reason: str | None = None
+    reject_reason: str | None = Field(None, max_length=500, description="退回原因")
 
 
 class WeeklyReportSign(BaseModel):

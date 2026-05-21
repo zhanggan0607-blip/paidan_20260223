@@ -64,11 +64,12 @@ class PeriodicInspectionService(BaseService):
         inspection_id: str | None = None,
         status: str | None = None,
         maintenance_personnel: str | None = None,
-        statuses: list[str] | None = None
+        statuses: list[str] | None = None,
+        year: int | None = None
     ) -> tuple[list[PeriodicInspection], int]:
         return self.repository.find_all(
             page, size, project_name, client_name, inspection_id, status, maintenance_personnel,
-            statuses=statuses
+            statuses=statuses, year=year
         )
 
     def get_by_id(self, id: int) -> PeriodicInspection:
@@ -310,6 +311,8 @@ class PeriodicInspectionService(BaseService):
             existing_inspection.status = dto.status
             if dto.status == '已完成' and not existing_inspection.actual_completion_date:
                 existing_inspection.actual_completion_date = datetime.now()
+        if dto.reject_reason is not None:
+            existing_inspection.reject_reason = dto.reject_reason
 
         result = self.repository.update(existing_inspection)
         self.sync_service.sync_order_to_work_plan(PLAN_TYPE_INSPECTION, result)

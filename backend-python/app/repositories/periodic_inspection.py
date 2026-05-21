@@ -80,7 +80,8 @@ class PeriodicInspectionRepository(BaseRepository[PeriodicInspection]):
         inspection_id: str | None = None,
         status: str | None = None,
         maintenance_personnel: str | None = None,
-        statuses: list[str] | None = None
+        statuses: list[str] | None = None,
+        year: int | None = None
     ) -> tuple[list[PeriodicInspection], int]:
         try:
             query = self.db.query(PeriodicInspection).filter(PeriodicInspection.is_deleted == False)
@@ -102,6 +103,12 @@ class PeriodicInspectionRepository(BaseRepository[PeriodicInspection]):
 
             if maintenance_personnel:
                 query = query.filter(PeriodicInspection.maintenance_personnel == maintenance_personnel)
+
+            if year:
+                from datetime import datetime
+                year_start = datetime(year, 1, 1)
+                year_end = datetime(year, 12, 31, 23, 59, 59)
+                query = query.filter(PeriodicInspection.plan_start_date >= year_start, PeriodicInspection.plan_start_date <= year_end)
 
             total = query.count()
             items = query.order_by(PeriodicInspection.created_at.desc(), PeriodicInspection.id.desc()).offset(page * size).limit(size).all()

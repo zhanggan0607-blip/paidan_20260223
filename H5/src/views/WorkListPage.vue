@@ -258,6 +258,7 @@ const fetchWorkList = async (isLoadMore = false) => {
           page: 0,
           size: 100,
           statuses: validStatuses,
+          year: new Date().getFullYear(),
         })
         if (response.code === 200) {
           items = (response.data?.items || response.data?.content || []).map((item: any) => ({
@@ -278,6 +279,7 @@ const fetchWorkList = async (isLoadMore = false) => {
           page: 0,
           size: 100,
           statuses: validStatuses,
+          year: new Date().getFullYear(),
         })
         if (response.code === 200) {
           items = (response.data?.items || response.data?.content || []).map((item: any) => ({
@@ -298,6 +300,7 @@ const fetchWorkList = async (isLoadMore = false) => {
           page: 0,
           size: 100,
           statuses: validStatuses,
+          year: new Date().getFullYear(),
         })
         if (response.code === 200) {
           const pageData = response.data as { items?: any[]; content?: any[] } | undefined

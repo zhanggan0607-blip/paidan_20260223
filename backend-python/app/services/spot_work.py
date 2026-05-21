@@ -172,13 +172,21 @@ class SpotWorkService(BaseService):
         self._db.commit()
         return result
 
-    def update(self, id: int, dto: SpotWorkUpdate) -> SpotWork:
+    def update(
+        self,
+        id: int,
+        dto: SpotWorkUpdate,
+        operator_id: int | None = None,
+        operator_name: str | None = None
+    ) -> SpotWork:
         """
         更新零星用工
 
         Args:
             id: 工单ID
             dto: 更新数据传输对象
+            operator_id: 操作人ID
+            operator_name: 操作人姓名
 
         Returns:
             更新后的工单对象
@@ -214,13 +222,21 @@ class SpotWorkService(BaseService):
         self._db.commit()
         return result
 
-    def partial_update(self, id: int, dto) -> SpotWork:
+    def partial_update(
+        self,
+        id: int,
+        dto,
+        operator_id: int | None = None,
+        operator_name: str | None = None
+    ) -> SpotWork:
         """
         部分更新零星用工
 
         Args:
             id: 工单ID
             dto: 部分更新数据传输对象
+            operator_id: 操作人ID
+            operator_name: 操作人姓名
 
         Returns:
             更新后的工单对象
@@ -263,6 +279,8 @@ class SpotWorkService(BaseService):
                 existing_work.actual_completion_date = datetime.now()
         if dto.remarks is not None:
             existing_work.remarks = dto.remarks
+        if dto.reject_reason is not None:
+            existing_work.reject_reason = dto.reject_reason
 
         result = self.repository.update(existing_work)
         self.sync_service.sync_order_to_work_plan(PLAN_TYPE_SPOTWORK, result)
@@ -316,11 +334,12 @@ class SpotWorkService(BaseService):
         work_id: str | None = None,
         status: str | None = None,
         maintenance_personnel: str | None = None,
-        statuses: list[str] | None = None
+        statuses: list[str] | None = None,
+        year: int | None = None
     ) -> tuple[list[dict[str, Any]], int]:
         items, total = self.repository.find_all(
             page, size, project_name, work_id, status, maintenance_personnel,
-            statuses=statuses
+            statuses=statuses, year=year
         )
 
         if not items:
