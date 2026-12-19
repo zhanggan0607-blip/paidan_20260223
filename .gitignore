@@ -69,3 +69,33 @@ deploy-tars/
 deploy-report-*.txt
 vite.config.d.ts
 vite.config.js
+
+# 本地临时诊断/一次性脚本（含明文口令，禁止入库）
+scripts/check_*.py
+scripts/diagnose_*.py
+scripts/fix_*.py
+scripts/create_*.py
+scripts/deploy_backend*.py
+scripts/query_*.py
+scripts/export_db_schema*.py
+scripts/ssh_query_rds.py
+scripts/compare_overdue_normal.py
+scripts/e2e_verify.py
+scripts/find_compose_file.py
+scripts/full_server_check.py
+scripts/test_concurrent_logging.py
+scripts/test_spotwork_production.py
+scripts/reset_*.py
+
+# 中间产物与临时报告（不入库）
+database_schema.md
+database_schema_export.txt
+Statistics_Module_Replication.md
+VERIFICATION-REPORT-*.md
+scripts/database_schema.md
+
+# 本地调试页与 mock 数据（不入库）
+src/mock/
+H5/src/mock/
+src/views/TestValidationPage.vue
+H5/src/views/TestValidationPage.vue
