@@ -115,7 +115,7 @@
               @click="previewPhoto(photo)"
             >
               <img
-                :src="photo"
+                :src="getFullImageUrl(photo)"
                 alt="现场图片"
                 loading="lazy"
               >
@@ -236,7 +236,7 @@ import { spotWorkService, type SpotWork } from '@/services/spotWork'
 import type { SpotWorkWorker } from '@/types/api'
 import request from '@/api/request'
 import type { ApiResponse } from '@/types/api'
-import { maskIdCard } from '@sstcp/shared'
+import { maskIdCard, getFullImageUrl } from '@sstcp/shared'
 
 interface WorkData {
   id: number
@@ -345,7 +345,7 @@ export default defineComponent({
      * 预览图片
      */
     const previewPhoto = (photo: string) => {
-      window.open(photo, '_blank')
+      window.open(getFullImageUrl(photo), '_blank')
     }
 
     /**
@@ -425,6 +425,7 @@ export default defineComponent({
       previewPhoto,
       goBack,
       maskIdCard,
+      getFullImageUrl,
     }
   },
 })

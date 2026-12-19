@@ -373,7 +373,7 @@
                   <img
                     v-for="(img, index) in parseImages(detailData.images)"
                     :key="index"
-                    :src="img"
+                    :src="getFullImageUrl(img)"
                     alt="现场照片"
                     class="detail-image"
                     loading="lazy"
@@ -425,7 +425,7 @@
       @click="closeImagePreview"
     >
       <img
-        :src="previewImageUrl"
+        :src="getFullImageUrl(previewImageUrl)"
         alt="预览图片"
         class="preview-image"
         loading="lazy"
@@ -490,8 +490,9 @@ import { request } from '@/api/request'
 import type { ApiResponse, PaginatedResponse } from '@/types/api'
 import { useUserStore } from '@/stores/userStore'
 import { formatDate, formatDateTime } from '@/config/constants'
-import { SearchInput } from '@sstcp/shared'
+import { SearchInput, getFullImageUrl } from '@sstcp/shared'
 import { ElMessage } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 
 interface WeeklyReportItem {
   id: number
@@ -768,15 +769,15 @@ export default defineComponent({
      */
     const confirmReject = async () => {
       if (!rejectReason.value.trim()) {
-        ElMessage.warning('请输入退回原因')
+        forceShowWarning('请输入退回原因')
         return
       }
       if (rejectReason.value.trim().length < 10) {
-        ElMessage.warning('退回原因至少需要10个字符')
+        forceShowWarning('退回原因至少需要10个字符')
         return
       }
       if (rejectReason.value.trim().length > 500) {
-        ElMessage.warning('退回原因不能超过500个字符')
+        forceShowWarning('退回原因不能超过500个字符')
         return
       }
 
@@ -820,7 +821,7 @@ export default defineComponent({
      * 预览图片
      */
     const previewImage = (url: string) => {
-      previewImageUrl.value = url
+      previewImageUrl.value = getFullImageUrl(url)
       showImagePreview.value = true
     }
 
@@ -888,6 +889,7 @@ export default defineComponent({
       canReject,
       formatDate,
       formatDateTime,
+      getFullImageUrl,
       handleSearch,
       handleView,
       handleEdit,

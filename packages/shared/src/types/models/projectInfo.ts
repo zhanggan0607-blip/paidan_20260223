@@ -25,7 +25,7 @@ export interface ProjectInfo {
 }
 
 export interface ProjectInfoCreate {
-  project_id: string
+  project_id?: string
   project_name: string
   completion_date?: string
   maintenance_end_date?: string

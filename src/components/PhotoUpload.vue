@@ -7,7 +7,7 @@
         class="photo-item"
       >
         <img
-          :src="photo"
+          :src="getFullImageUrl(photo)"
           alt="现场图片"
           loading="lazy"
           @click="previewPhoto(photo)"
@@ -53,7 +53,9 @@
 <script lang="ts">
 import { defineComponent, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 import { request } from '@/api/request'
+import { getFullImageUrl } from '@sstcp/shared'
 
 export default defineComponent({
   name: 'PhotoUpload',
@@ -120,7 +122,7 @@ export default defineComponent({
 
       const remaining = props.maxCount - photos.value.length
       if (remaining <= 0) {
-        ElMessage.warning('已达到最大上传数量')
+        forceShowWarning('已达到最大上传数量')
         target.value = ''
         return
       }
@@ -141,7 +143,7 @@ export default defineComponent({
       }
 
       for (const file of oversizedFiles) {
-        ElMessage.warning(`图片 ${file.name} 大小不能超过 ${props.maxSize / 1024 / 1024}MB`)
+        forceShowWarning(`图片 ${file.name} 大小不能超过 ${props.maxSize / 1024 / 1024}MB`)
       }
 
       if (validFiles.length === 0) {
@@ -187,7 +189,7 @@ export default defineComponent({
     }
 
     const previewPhoto = (photo: string) => {
-      window.open(photo, '_blank')
+      window.open(getFullImageUrl(photo), '_blank')
     }
 
     return {
@@ -198,6 +200,7 @@ export default defineComponent({
       handleFileSelect,
       removePhoto,
       previewPhoto,
+      getFullImageUrl,
     }
   },
 })

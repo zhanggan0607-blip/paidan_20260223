@@ -17,6 +17,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/test-validation',
+    name: 'TestValidation',
+    component: () => import('@/views/TestValidationPage.vue'),
+    meta: { requiresAuth: false },
+  },
+  {
     path: '/',
     component: Layout,
     meta: { requiresAuth: true },

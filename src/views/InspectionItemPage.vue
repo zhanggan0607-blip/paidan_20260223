@@ -64,6 +64,7 @@
           <el-tree
             v-else
             ref="treeRef"
+            :key="treeKey"
             :data="treeData"
             :props="defaultProps"
             :filter-node-method="filterNode"
@@ -299,8 +300,9 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, reactive, watch, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 import type { ElTree } from 'element-plus'
 import { inspectionItemService, type InspectionItem } from '@/services/inspectionItem'
 import { SearchInput } from '@sstcp/shared'
@@ -352,6 +354,7 @@ const defaultProps: TreeProps = {
 }
 
 const treeData = ref<TreeNodeData[]>([])
+const treeKey = ref(0)
 
 const loadTreeData = async () => {
   loading.value = true
@@ -359,6 +362,8 @@ const loadTreeData = async () => {
     const response = await inspectionItemService.getTree()
     if (response.code === 200 && response.data) {
       treeData.value = transformToTreeData(response.data)
+      treeKey.value++
+      await nextTick()
     }
   } catch (error) {
     console.error('加载巡检事项树失败:', error)
@@ -574,13 +579,13 @@ const handleDialogClose = () => {
 
 const handleDialogConfirm = async () => {
   if (!dialogForm.item_name.trim()) {
-    ElMessage.warning('请输入节点名称')
+    forceShowWarning('请输入节点名称')
     return
   }
 
   const resolvedItemType = dialogForm.item_type?.trim() || dialogForm.parentNode?.item_type?.trim() || dialogForm.currentNode?.item_type?.trim() || ''
   if (!resolvedItemType) {
-    ElMessage.warning('请输入事项分类')
+    forceShowWarning('请输入事项分类')
     return
   }
 
@@ -615,6 +620,9 @@ const handleDialogConfirm = async () => {
     }
 
     dialogVisible.value = false
+    selectedNode.value = null
+    formData.check_content = ''
+    formData.check_standard = ''
     await loadTreeData()
   } catch (error: any) {
     ElMessage.error(error.message || '操作失败')

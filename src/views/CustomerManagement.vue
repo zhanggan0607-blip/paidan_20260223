@@ -564,18 +564,25 @@ export default defineComponent({
 
     const startIndex = computed(() => currentPage.value * pageSize.value)
 
-    /**
-     * 显示Toast提示消息
-     * @param message 提示消息内容
-     * @param type 提示类型：success/error/warning/info
-     */
+    let showTimer: ReturnType<typeof setTimeout> | null = null
     const showToast = (
       message: string,
       type: 'success' | 'error' | 'warning' | 'info' = 'success'
     ) => {
-      toast.message = message
-      toast.type = type
-      toast.visible = true
+      if (showTimer) { clearTimeout(showTimer); showTimer = null }
+      if (toast.visible) {
+        toast.visible = false
+        showTimer = setTimeout(() => {
+          toast.message = message
+          toast.type = type
+          toast.visible = true
+          showTimer = null
+        }, 50)
+      } else {
+        toast.message = message
+        toast.type = type
+        toast.visible = true
+      }
     }
 
     /**

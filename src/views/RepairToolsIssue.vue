@@ -338,6 +338,7 @@ import { USER_ROLES } from '@/config/constants'
 import { SearchInput } from '@sstcp/shared'
 import { useUserStore } from '@/stores/userStore'
 import { ElMessage } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 
 interface RepairToolsIssueItem {
   id: number
@@ -599,8 +600,12 @@ export default defineComponent({
     }
 
     const handleSubmit = async () => {
-      if (!formData.value.tool_id || !formData.value.quantity) {
-        ElMessage.warning('请填写必填项')
+      if (!selectedTool.value) {
+        forceShowWarning('请选择工具')
+        return
+      }
+      if (!formData.value.quantity || formData.value.quantity <= 0) {
+        forceShowWarning('请输入领用数量')
         return
       }
 

@@ -358,13 +358,25 @@ export default defineComponent({
       remainingTime: '',
     })
 
+    let showTimer: ReturnType<typeof setTimeout> | null = null
     const showToast = (
       message: string,
       type: 'success' | 'error' | 'warning' | 'info' = 'success'
     ) => {
-      toast.message = message
-      toast.type = type
-      toast.visible = true
+      if (showTimer) { clearTimeout(showTimer); showTimer = null }
+      if (toast.visible) {
+        toast.visible = false
+        showTimer = setTimeout(() => {
+          toast.message = message
+          toast.type = type
+          toast.visible = true
+          showTimer = null
+        }, 50)
+      } else {
+        toast.message = message
+        toast.type = type
+        toast.visible = true
+      }
     }
 
     const formatDate = (dateStr: string) => {

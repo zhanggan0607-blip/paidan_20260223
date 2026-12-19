@@ -1,7 +1,3 @@
-/**
- * Toast 消息提示 Composable
- * 提供统一的 Toast 消息管理
- */
 import { ref, readonly } from 'vue'
 
 interface ToastState {
@@ -17,6 +13,7 @@ const toastState = ref<ToastState>({
 })
 
 let hideTimer: ReturnType<typeof setTimeout> | null = null
+let showTimer: ReturnType<typeof setTimeout> | null = null
 
 export function useToast() {
   const show = (
@@ -24,24 +21,40 @@ export function useToast() {
     type: 'success' | 'error' | 'warning' | 'info' = 'success',
     duration: number = 3000
   ) => {
+    if (showTimer) {
+      clearTimeout(showTimer)
+      showTimer = null
+    }
     if (hideTimer) {
       clearTimeout(hideTimer)
+      hideTimer = null
     }
 
-    toastState.value = {
-      visible: true,
-      message,
-      type,
-    }
-
-    hideTimer = setTimeout(() => {
+    if (toastState.value.visible) {
       toastState.value.visible = false
-    }, duration)
+      showTimer = setTimeout(() => {
+        toastState.value = { visible: true, message, type }
+        showTimer = null
+        hideTimer = setTimeout(() => {
+          toastState.value.visible = false
+        }, duration)
+      }, 50)
+    } else {
+      toastState.value = { visible: true, message, type }
+      hideTimer = setTimeout(() => {
+        toastState.value.visible = false
+      }, duration)
+    }
   }
 
   const hide = () => {
+    if (showTimer) {
+      clearTimeout(showTimer)
+      showTimer = null
+    }
     if (hideTimer) {
       clearTimeout(hideTimer)
+      hideTimer = null
     }
     toastState.value.visible = false
   }

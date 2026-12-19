@@ -351,34 +351,20 @@
               </div>
             </div>
             <div class="form-column">
-              <div class="form-item">
+              <div class="form-item" style="display:none">
                 <label
                   for="projectId"
                   class="form-label"
-                > <span class="required">*</span> 项目编号 </label>
+                > 项目编号 </label>
                 <input
                   id="projectId"
                   v-model="formData.project_id"
                   name="projectId"
                   type="text"
                   class="form-input"
-                  placeholder="请输入"
+                  placeholder="自动生成"
                   maxlength="50"
-                >
-              </div>
-              <div class="form-item">
-                <label
-                  for="projectAbbr"
-                  class="form-label"
-                >项目简称</label>
-                <input
-                  id="projectAbbr"
-                  v-model="formData.project_abbr"
-                  name="projectAbbr"
-                  type="text"
-                  class="form-input"
-                  placeholder="请输入项目简称"
-                  maxlength="50"
+                  disabled
                 >
               </div>
               <div class="form-item">
@@ -417,6 +403,21 @@
                     {{ person }}
                   </option>
                 </select>
+              </div>
+              <div class="form-item">
+                <label
+                  for="projectAbbr"
+                  class="form-label"
+                >项目简称</label>
+                <input
+                  id="projectAbbr"
+                  v-model="formData.project_abbr"
+                  name="projectAbbr"
+                  type="text"
+                  class="form-input"
+                  placeholder="请输入项目简称"
+                  maxlength="50"
+                >
               </div>
               <div class="form-item">
                 <label
@@ -534,12 +535,6 @@
                 </div>
               </div>
               <div class="form-item">
-                <span class="form-label">项目简称</span>
-                <div class="form-value">
-                  {{ viewData.project_abbr || '-' }}
-                </div>
-              </div>
-              <div class="form-item">
                 <span class="form-label">项目结束日期</span>
                 <div class="form-value">
                   {{ formatDate(viewData.maintenance_end_date) || '-' }}
@@ -561,6 +556,12 @@
                 <span class="form-label">客户联系人职位</span>
                 <div class="form-value">
                   {{ viewData.client_contact_position || '-' }}
+                </div>
+              </div>
+              <div class="form-item">
+                <span class="form-label">项目简称</span>
+                <div class="form-value">
+                  {{ viewData.project_abbr || '-' }}
                 </div>
               </div>
             </div>
@@ -776,21 +777,6 @@
               </div>
               <div class="form-item">
                 <label
-                  for="projectAbbr"
-                  class="form-label"
-                >项目简称</label>
-                <input
-                  id="projectAbbr"
-                  v-model="editData.project_abbr"
-                  name="projectAbbr"
-                  type="text"
-                  class="form-input"
-                  placeholder="请输入项目简称"
-                  maxlength="50"
-                >
-              </div>
-              <div class="form-item">
-                <label
                   for="projectEndDate"
                   class="form-label"
                 > <span class="required">*</span> 项目结束日期 </label>
@@ -825,6 +811,21 @@
                     {{ person }}
                   </option>
                 </select>
+              </div>
+              <div class="form-item">
+                <label
+                  for="projectAbbr"
+                  class="form-label"
+                >项目简称</label>
+                <input
+                  id="projectAbbr"
+                  v-model="editData.project_abbr"
+                  name="projectAbbr"
+                  type="text"
+                  class="form-input"
+                  placeholder="请输入项目简称"
+                  maxlength="50"
+                >
               </div>
               <div class="form-item">
                 <label
@@ -1068,13 +1069,25 @@ export default defineComponent({
       },
     })
     const startIndex = computed(() => currentPage.value * pageSize.value)
+    let showTimer: ReturnType<typeof setTimeout> | null = null
     const showToast = (
       message: string,
       type: 'success' | 'error' | 'warning' | 'info' = 'success'
     ) => {
-      toast.message = message
-      toast.type = type
-      toast.visible = true
+      if (showTimer) { clearTimeout(showTimer); showTimer = null }
+      if (toast.visible) {
+        toast.visible = false
+        showTimer = setTimeout(() => {
+          toast.message = message
+          toast.type = type
+          toast.visible = true
+          showTimer = null
+        }, 50)
+      } else {
+        toast.message = message
+        toast.type = type
+        toast.visible = true
+      }
     }
     const formatDate = (dateStr: string) => {
       return formatDateUtil(dateStr)
@@ -1119,10 +1132,6 @@ export default defineComponent({
     const checkFormValid = (): boolean => {
       if (!formData.project_name?.trim()) {
         showToast('请填写项目名称', 'warning')
-        return false
-      }
-      if (!formData.project_id?.trim()) {
-        showToast('请填写项目编号', 'warning')
         return false
       }
       if (!formData.completion_date) {
@@ -1209,7 +1218,7 @@ export default defineComponent({
       saving.value = true
       try {
         const createData: ProjectInfoCreate = {
-          project_id: formData.project_id,
+          project_id: formData.project_id || undefined,
           project_name: formData.project_name,
           completion_date: formatDateForAPI(formData.completion_date),
           maintenance_end_date: formatDateForAPI(formData.maintenance_end_date),

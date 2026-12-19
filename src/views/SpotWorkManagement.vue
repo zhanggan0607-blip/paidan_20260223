@@ -35,6 +35,29 @@
                 @input="handleSearch"
               />
             </div>
+            <div class="search-item">
+              <label
+                for="search_status"
+                class="search-label"
+              >状态：</label>
+              <select
+                id="search_status"
+                v-model="searchForm.status"
+                class="search-select"
+                @change="handleSearch"
+              >
+                <option value="">
+                  全部状态
+                </option>
+                <option
+                  v-for="s in statusOptions"
+                  :key="s.value"
+                  :value="s.value"
+                >
+                  {{ s.label }}
+                </option>
+              </select>
+            </div>
           </div>
         </div>
         <div class="action-buttons">
@@ -885,16 +908,25 @@ export default defineComponent({
       type: 'success' as 'success' | 'error' | 'warning' | 'info',
     })
 
+    let showTimer: ReturnType<typeof setTimeout> | null = null
     const showToast = (
       message: string,
       type: 'success' | 'error' | 'warning' | 'info' = 'success'
     ) => {
-      toast.message = message
-      toast.type = type
-      toast.visible = true
-      setTimeout(() => {
+      if (showTimer) { clearTimeout(showTimer); showTimer = null }
+      if (toast.visible) {
         toast.visible = false
-      }, 3000)
+        showTimer = setTimeout(() => {
+          toast.message = message
+          toast.type = type
+          toast.visible = true
+          showTimer = null
+        }, 50)
+      } else {
+        toast.message = message
+        toast.type = type
+        toast.visible = true
+      }
     }
 
     const searchForm = ref({
@@ -902,6 +934,13 @@ export default defineComponent({
       work_id: '',
       status: '',
     })
+
+    const statusOptions = [
+      { label: '执行中', value: WORK_STATUS.IN_PROGRESS },
+      { label: '待确认', value: WORK_STATUS.PENDING_CONFIRM },
+      { label: '已完成', value: WORK_STATUS.COMPLETED },
+      { label: '已退回', value: WORK_STATUS.RETURNED },
+    ]
 
     const projectList = ref<ProjectInfo[]>([])
     const personnelList = ref<Personnel[]>([])
@@ -1167,8 +1206,8 @@ export default defineComponent({
       saving.value = true
 
       try {
+        // 不传 work_id，由后端保存时通过数据库序列实时生成唯一编号，避免预生成编号已被占用导致 409
         const response = await spotWorkService.create({
-          work_id: formData.value.work_id,
           project_id: formData.value.project_id,
           project_name: formData.value.project_name,
           plan_start_date: formData.value.plan_start_date,
@@ -1210,14 +1249,14 @@ export default defineComponent({
             }
           }
           showToast('保存成功', 'success')
-          await loadData()
           closeAddModal()
+          loadData()
         } else {
           showToast(response.message || '保存失败', 'error')
         }
       } catch (error: any) {
         console.error('保存失败:', error)
-        showToast('保存失败，请检查网络连接', 'error')
+        showToast(error?.message || '保存失败，请检查网络连接', 'error')
       } finally {
         saving.value = false
       }
@@ -1579,6 +1618,7 @@ export default defineComponent({
       isDepartmentManager,
       toast,
       searchForm,
+      statusOptions,
       formData,
       editFormData,
       projectList,

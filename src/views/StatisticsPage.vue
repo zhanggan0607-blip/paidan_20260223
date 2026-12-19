@@ -656,7 +656,7 @@ export default defineComponent({
     const currentProjectName = ref<string>('')
     const currentOrderType = ref<string>('')
 
-    const setFullscreenMode = inject<(value: boolean) => void>('setFullscreenMode')
+    const setFullscreenMode = inject<(value: boolean) => void>('setFullscreenMode', () => {})
 
     const detailTotalPages = computed(() => {
       return Math.ceil(detailTotal.value / detailPageSize.value) || 1
@@ -1312,16 +1312,16 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   flex: 1;
-  justify-content: space-evenly;
+  gap: 3px;
   height: 100%;
 }
 
 .horizontal-bar-item {
   display: flex;
   align-items: center;
-  flex: 1;
-  min-height: 16px;
-  max-height: 28px;
+  flex: 1 1 0;
+  min-height: 12px;
+  max-height: 24px;
 }
 
 .bar-label {
@@ -1339,7 +1339,7 @@ export default defineComponent({
 .bar-track {
   flex: 1;
   height: 100%;
-  max-height: 18px;
+  max-height: 14px;
   background: var(--color-bg-page);
   border-radius: var(--radius-xs);
   overflow: hidden;
@@ -1526,21 +1526,22 @@ export default defineComponent({
   margin-top: auto;
   flex: 1;
   width: 100%;
+  gap: 3px;
 }
 
 .vertical-bar-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  flex: 1;
-  max-width: 60px;
-  min-width: 30px;
+  flex: 1 1 0;
+  max-width: 50px;
+  min-width: 20px;
 }
 
 .v-bar-track {
   width: 60%;
-  max-width: 24px;
-  min-width: 12px;
+  max-width: 18px;
+  min-width: 8px;
   height: 100px;
   background: var(--color-bg-page);
   border-radius: var(--radius-xs);
@@ -1741,15 +1742,14 @@ export default defineComponent({
   height: 100%;
   display: flex;
   flex-direction: column;
-  justify-content: space-evenly;
-  gap: 6px;
+  gap: 3px;
 }
 
 :fullscreen .horizontal-bar-item {
   height: auto;
-  flex: 1 1 auto;
-  min-height: 22px;
-  max-height: 32px;
+  flex: 1 1 0;
+  min-height: 14px;
+  max-height: 26px;
   display: flex;
   align-items: center;
 }
@@ -1760,7 +1760,7 @@ export default defineComponent({
 }
 
 :fullscreen .bar-track {
-  height: 18px;
+  height: 14px;
 }
 
 :fullscreen .bar-value {
@@ -1861,18 +1861,19 @@ export default defineComponent({
   margin-top: auto;
   flex: 1;
   width: 100%;
+  gap: 3px;
 }
 
 :fullscreen .vertical-bar-col {
-  max-width: 60px;
-  min-width: 30px;
+  max-width: 50px;
+  min-width: 20px;
 }
 
 :fullscreen .v-bar-track {
   height: 100px;
   width: 60%;
-  max-width: 24px;
-  min-width: 12px;
+  max-width: 18px;
+  min-width: 8px;
 }
 
 :fullscreen .v-bar-fill {

@@ -268,7 +268,7 @@
                 class="pdf-photo-item"
               >
                 <img
-                  :src="photo"
+                  :src="getFullImageUrl(photo)"
                   alt="现场照片"
                 >
               </div>
@@ -358,6 +358,7 @@
 
 <script lang="ts">
 import { defineComponent, ref, computed, PropType } from 'vue'
+import { getFullImageUrl } from '@sstcp/shared'
 
 interface OperationLogItem {
   id: number
@@ -606,6 +607,7 @@ export default defineComponent({
       signatureTitle,
       workDays,
       maskIdCard,
+      getFullImageUrl,
     }
   },
 })

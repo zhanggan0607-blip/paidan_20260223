@@ -691,13 +691,12 @@ export default defineComponent({
 
     const handleOpenModal = () => {
       resetForm()
-      inputMemory.loadMemory()
       openModal()
     }
 
     const handleCloseModal = () => {
       if (!isEditMode.value) {
-        inputMemory.saveMemory(formData)
+        inputMemory.clearMemory()
       }
       closeModal()
     }

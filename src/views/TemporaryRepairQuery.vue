@@ -564,13 +564,25 @@ export default defineComponent({
     const pdfPreviewLogs = ref<any[]>([])
     const currentExportItem = ref<RepairItem | null>(null)
 
+    let showTimer: ReturnType<typeof setTimeout> | null = null
     const showToast = (
       message: string,
       type: 'success' | 'error' | 'warning' | 'info' = 'success'
     ) => {
-      toast.message = message
-      toast.type = type
-      toast.visible = true
+      if (showTimer) { clearTimeout(showTimer); showTimer = null }
+      if (toast.visible) {
+        toast.visible = false
+        showTimer = setTimeout(() => {
+          toast.message = message
+          toast.type = type
+          toast.visible = true
+          showTimer = null
+        }, 50)
+      } else {
+        toast.message = message
+        toast.type = type
+        toast.visible = true
+      }
     }
 
     const loadData = async () => {
@@ -772,8 +784,8 @@ export default defineComponent({
       saving.value = true
 
       try {
+        // 不传 repair_id，由后端保存时实时生成唯一编号，避免表单中的预生成编号已被占用导致 409
         const response = await temporaryRepairService.create({
-          repair_id: formData.value.repair_id,
           project_id: formData.value.project_id,
           project_name: formData.value.project_name,
           plan_start_date: formData.value.plan_start_date,
@@ -786,14 +798,14 @@ export default defineComponent({
 
         if (response.code === 200) {
           showToast('保存成功', 'success')
-          await loadData()
           closeAddModal()
+          loadData()
         } else {
           showToast(response.message || '保存失败', 'error')
         }
       } catch (error: any) {
         console.error('保存失败:', error)
-        showToast('保存失败，请检查网络连接', 'error')
+        showToast(error?.message || '保存失败，请检查网络连接', 'error')
       } finally {
         saving.value = false
       }
@@ -1075,10 +1087,17 @@ export default defineComponent({
         await temporaryRepairService.delete(item.id)
         showToast('删除成功', 'success')
         closeDeleteConfirm()
-        await loadData()
-      } catch (error) {
+        loadData()
+      } catch (error: any) {
         console.error('删除失败:', error)
-        showToast('删除失败，请稍后重试', 'error')
+        if (error?.status === 404) {
+          // 重复点击删除时工单已被删除，视为成功
+          showToast('该工单已删除', 'success')
+          closeDeleteConfirm()
+          loadData()
+        } else {
+          showToast(error?.message || '删除失败，请稍后重试', 'error')
+        }
       }
     }
 

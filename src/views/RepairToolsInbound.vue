@@ -438,6 +438,7 @@ import type { ApiResponse, PaginatedResponse } from '@/types/api'
 import { SearchInput } from '@sstcp/shared'
 import { useUserStore } from '@/stores/userStore'
 import { ElMessage } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 
 interface RepairToolsStockItem {
   id: number
@@ -581,8 +582,16 @@ export default defineComponent({
     }
 
     const handleSubmit = async () => {
-      if (!formData.value.tool_name || !formData.value.category || !formData.value.unit) {
-        ElMessage.warning('请填写必填项')
+      if (!formData.value.tool_name) {
+        forceShowWarning('请输入工具名称')
+        return
+      }
+      if (!formData.value.category) {
+        forceShowWarning('请选择工具分类')
+        return
+      }
+      if (!formData.value.unit) {
+        forceShowWarning('请选择单位')
         return
       }
 
@@ -633,7 +642,7 @@ export default defineComponent({
 
     const handleRestockSubmit = async () => {
       if (!restockData.value.quantity || restockData.value.quantity < 1) {
-        ElMessage.warning('请输入有效的入库数量')
+        forceShowWarning('请输入有效的入库数量')
         return
       }
 

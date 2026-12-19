@@ -186,7 +186,7 @@
               @click="previewPhoto(photo)"
             >
               <img
-                :src="photo"
+                :src="getFullImageUrl(photo)"
                 alt="现场图片"
                 loading="lazy"
               >
@@ -276,6 +276,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { temporaryRepairService } from '@/services/temporaryRepair'
 import request from '@/api/request'
 import type { ApiResponse } from '@/types/api'
+import { getFullImageUrl } from '@sstcp/shared'
 
 interface RepairData {
   id: number
@@ -406,7 +407,7 @@ export default defineComponent({
      * 预览图片
      */
     const previewPhoto = (photo: string) => {
-      window.open(photo, '_blank')
+      window.open(getFullImageUrl(photo), '_blank')
     }
 
     /**
@@ -506,6 +507,7 @@ export default defineComponent({
       handleSave,
       planStartDate,
       planEndDate,
+      getFullImageUrl,
     }
   },
 })

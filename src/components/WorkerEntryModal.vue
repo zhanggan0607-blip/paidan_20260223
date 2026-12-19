@@ -52,7 +52,7 @@
               <td>
                 <img
                   v-if="worker.idCardFront"
-                  :src="worker.idCardFront"
+                  :src="getFullImageUrl(worker.idCardFront)"
                   class="id-card-thumb"
                   @click="previewImage(worker.idCardFront)"
                   @error="onImageError($event, worker, 'idCardFront')"
@@ -65,7 +65,7 @@
               <td>
                 <img
                   v-if="worker.idCardBack"
-                  :src="worker.idCardBack"
+                  :src="getFullImageUrl(worker.idCardBack)"
                   class="id-card-thumb"
                   @click="previewImage(worker.idCardBack)"
                   @error="onImageError($event, worker, 'idCardBack')"
@@ -397,7 +397,8 @@ import { defineComponent, ref, watch } from 'vue'
 import { request } from '@/api/request'
 import type { ApiResponse } from '@/types/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { maskIdCard, compressImage, blobToFile } from '@sstcp/shared'
+import { forceShowWarning } from '../utils/message'
+import { maskIdCard, compressImage, blobToFile, getFullImageUrl } from '@sstcp/shared'
 import { API_ENDPOINTS } from '@/api/endpoints'
 
 interface WorkerInfo {
@@ -557,7 +558,7 @@ export default defineComponent({
                   currentWorker.value.idCardNumber = ocrData.idCardNumber
                   if ((ocrData as any).validationWarning) {
                     idCardError.value = (ocrData as any).validationWarning
-                    ElMessage.warning(`身份证识别有误：${(ocrData as any).validationWarning}，请核实后手动修改`)
+                    forceShowWarning(`身份证识别有误：${(ocrData as any).validationWarning}，请核实后手动修改`)
                   } else {
                     handleIdCardChange()
                   }
@@ -578,12 +579,12 @@ export default defineComponent({
                       const existingInfo = resp.data
                       if (existingInfo.duplicate_in_work) {
                         idCardError.value = '该身份证号码已在本工单中录入，不能重复上传'
-                        ElMessage.warning(
+                        forceShowWarning(
                           `该身份证已在本工单中录入！姓名：${existingInfo.name}，同一工单中同一身份证只能上传一次`
                         )
                       } else if (!existingInfo.can_reuse) {
                         idCardError.value = '该身份证号码已存在，不能重复录入'
-                        ElMessage.warning(
+                        forceShowWarning(
                           `该身份证已录入未完成工单！姓名：${existingInfo.name}，项目：${existingInfo.project_name}，工单号：${existingInfo.work_id}，状态：${existingInfo.work_status}`
                         )
                       } else {
@@ -603,16 +604,16 @@ export default defineComponent({
               }
 
               if (side === 'front' && !ocrData.name && !ocrData.idCardNumber) {
-                ElMessage.warning('身份证识别失败，请确保图片清晰')
+                forceShowWarning('身份证识别失败，请确保图片清晰')
               } else if (side === 'back' && !ocrData.issuingAuthority && !ocrData.validPeriod) {
-                ElMessage.warning('身份证反面识别失败，请确保图片清晰')
+                forceShowWarning('身份证反面识别失败，请确保图片清晰')
               }
             } else if (ocrResponse.code !== 200) {
               ElMessage.error(ocrResponse.message || 'OCR识别失败')
             }
           } catch (ocrError) {
             console.error('OCR识别失败:', ocrError)
-            ElMessage.warning('OCR识别失败，请手动填写信息')
+            forceShowWarning('OCR识别失败，请手动填写信息')
           }
         })()
 
@@ -667,7 +668,7 @@ export default defineComponent({
     }
 
     const previewImage = (url: string) => {
-      window.open(url, '_blank')
+      window.open(getFullImageUrl(url), '_blank')
     }
 
     const onImageError = (event: Event, worker: any, field: 'idCardFront' | 'idCardBack') => {
@@ -724,39 +725,39 @@ export default defineComponent({
 
     const saveWorker = () => {
       if (!currentWorker.value.name) {
-        ElMessage.warning('请输入姓名')
+        forceShowWarning('请输入姓名')
         return
       }
       if (!currentWorker.value.gender) {
-        ElMessage.warning('请选择性别')
+        forceShowWarning('请选择性别')
         return
       }
       if (!currentWorker.value.idCardNumber || currentWorker.value.idCardNumber.length !== 18) {
-        ElMessage.warning('请输入正确的18位身份证号码')
+        forceShowWarning('请输入正确的18位身份证号码')
         return
       }
       if (!currentWorker.value.birthDate) {
-        ElMessage.warning('请选择出生日期')
+        forceShowWarning('请选择出生日期')
         return
       }
       if (!currentWorker.value.address) {
-        ElMessage.warning('请输入住址')
+        forceShowWarning('请输入住址')
         return
       }
       if (!currentWorker.value.issuingAuthority) {
-        ElMessage.warning('请输入签发机关')
+        forceShowWarning('请输入签发机关')
         return
       }
       if (!currentWorker.value.validPeriod) {
-        ElMessage.warning('请输入有效期限')
+        forceShowWarning('请输入有效期限')
         return
       }
       if (!currentWorker.value.idCardFront) {
-        ElMessage.warning('请上传身份证正面照片')
+        forceShowWarning('请上传身份证正面照片')
         return
       }
       if (!currentWorker.value.idCardBack) {
-        ElMessage.warning('请上传身份证反面照片')
+        forceShowWarning('请上传身份证反面照片')
         return
       }
 
@@ -764,7 +765,7 @@ export default defineComponent({
         (w, idx) => w.idCardNumber === currentWorker.value.idCardNumber && idx !== editingIndex.value
       )
       if (duplicateInList) {
-        ElMessage.warning('该身份证号码已在当前列表中，同一工单中同一身份证只能上传一次')
+        forceShowWarning('该身份证号码已在当前列表中，同一工单中同一身份证只能上传一次')
         return
       }
 
@@ -802,6 +803,7 @@ export default defineComponent({
       saveWorker,
       handleConfirm,
       maskIdCard,
+      getFullImageUrl,
     }
   },
 })

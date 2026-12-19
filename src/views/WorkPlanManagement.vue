@@ -396,7 +396,7 @@
                     class="image-item"
                   >
                     <img
-                      :src="img"
+                      :src="getFullImageUrl(img)"
                       alt="巡检图片"
                       loading="lazy"
                       @click="previewImage(img)"
@@ -501,7 +501,7 @@ import { operationLogService } from '@/services/operationLog'
 import request from '@/api/request'
 import { API_ENDPOINTS } from '@/api/endpoints'
 import type { OperationLog } from '@/types/api'
-import { Toast, SearchInput } from '@sstcp/shared'
+import { Toast, SearchInput, getFullImageUrl } from '@sstcp/shared'
 import {
   PLAN_TYPES,
   WORK_STATUS,
@@ -642,13 +642,25 @@ export default defineComponent({
       return pages
     })
 
+    let showTimer: ReturnType<typeof setTimeout> | null = null
     const showToast = (
       message: string,
       type: 'success' | 'error' | 'warning' | 'info' = 'success'
     ) => {
-      toast.message = message
-      toast.type = type
-      toast.visible = true
+      if (showTimer) { clearTimeout(showTimer); showTimer = null }
+      if (toast.visible) {
+        toast.visible = false
+        showTimer = setTimeout(() => {
+          toast.message = message
+          toast.type = type
+          toast.visible = true
+          showTimer = null
+        }, 50)
+      } else {
+        toast.message = message
+        toast.type = type
+        toast.visible = true
+      }
     }
 
     const formatDate = (dateStr: string) => {
@@ -1211,7 +1223,7 @@ export default defineComponent({
           newWindow.document.close()
         }
       } else {
-        window.open(img, '_blank')
+        window.open(getFullImageUrl(img), '_blank')
       }
     }
 
@@ -1251,6 +1263,7 @@ export default defineComponent({
       handleJump,
       showToast,
       previewImage,
+      getFullImageUrl,
     }
   },
 })

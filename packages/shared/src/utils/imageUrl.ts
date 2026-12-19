@@ -1,13 +1,12 @@
 export function getFullImageUrl(url: string): string {
   if (!url) return ''
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
+  if (url.startsWith('blob:') || url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
     return url
   }
-  let fullUrl = window.location.origin + url
   const token = localStorage.getItem('token')
   if (token) {
-    const separator = fullUrl.includes('?') ? '&' : '?'
-    fullUrl += `${separator}token=${encodeURIComponent(token)}`
+    const separator = url.includes('?') ? '&' : '?'
+    return `${url}${separator}token=${encodeURIComponent(token)}`
   }
-  return fullUrl
+  return url
 }

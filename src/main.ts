@@ -9,6 +9,8 @@ import router from './router'
 import './styles/variables.css'
 import './styles/components.css'
 import './styles/main.css'
+import { setupMockInterceptor } from './mock'
+import request from './api/request'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -27,6 +29,8 @@ app.config.errorHandler = (err, instance, info) => {
     info,
   })
 }
+
+setupMockInterceptor(request)
 
 app.use(pinia)
 app.use(ElementPlus, { locale: zhCn })

@@ -5,6 +5,7 @@ COPY package.json package-lock.json* ./
 COPY packages/shared ./packages/shared
 RUN npm install
 COPY . .
+RUN rm -f H5/tsconfig*.json H5/vite.config.ts
 RUN npm run build
 
 FROM nginx:1.25-alpine3.18

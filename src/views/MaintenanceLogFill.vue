@@ -153,6 +153,7 @@ import type { ApiResponse } from '@/types/api'
 import { useUserStore } from '@/stores/userStore'
 import { formatDate } from '@/config/constants'
 import { ElNotification, ElMessage } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 
 interface ProjectInfo {
   id: number
@@ -257,7 +258,7 @@ export default defineComponent({
      */
     const handleSubmit = async () => {
       if (!formData.value.workContent) {
-        ElMessage.warning('请输入工作内容')
+        forceShowWarning('请输入工作内容')
         return
       }
 

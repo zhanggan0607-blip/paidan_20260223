@@ -356,6 +356,7 @@ import type { ApiResponse, PaginatedResponse } from '@/types/api'
 import { SearchInput } from '@sstcp/shared'
 import { useUserStore } from '@/stores/userStore'
 import { ElMessage } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 
 /**
  * 备品备件领用记录接口
@@ -681,8 +682,12 @@ export default defineComponent({
      * 处理提交
      */
     const handleSubmit = async () => {
-      if (!selectedProduct.value || !formData.value.quantity) {
-        ElMessage.warning('请选择产品并填写领用数量')
+      if (!selectedProduct.value) {
+        forceShowWarning('请选择产品')
+        return
+      }
+      if (!formData.value.quantity || formData.value.quantity <= 0) {
+        forceShowWarning('请输入领用数量')
         return
       }
 

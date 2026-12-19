@@ -359,7 +359,7 @@
                   @click="previewPhoto(record.photos, photoIndex)"
                 >
                   <img
-                    :src="photo"
+                    :src="getFullImageUrl(photo)"
                     alt="现场照片"
                     loading="lazy"
                   >
@@ -498,7 +498,7 @@ import { workPlanService } from '../services/workPlan'
 import { projectInfoService, type ProjectInfo } from '../services/projectInfo'
 import request from '@/api/request'
 import type { ApiResponse } from '../types/api'
-import { LoadingSpinner, Toast, SearchInput } from '@sstcp/shared'
+import { LoadingSpinner, Toast, SearchInput, getFullImageUrl } from '@sstcp/shared'
 import PdfPreviewModal from '../components/PdfPreviewModal.vue'
 import { WORK_STATUS, formatDate as formatDateUtil } from '../config/constants'
 import { useUserStore } from '../stores/userStore'
@@ -646,13 +646,25 @@ export default defineComponent({
 
     let abortController: AbortController | null = null
 
+    let showTimer: ReturnType<typeof setTimeout> | null = null
     const showToast = (
       message: string,
       type: 'success' | 'error' | 'warning' | 'info' = 'success'
     ) => {
-      toast.message = message
-      toast.type = type
-      toast.visible = true
+      if (showTimer) { clearTimeout(showTimer); showTimer = null }
+      if (toast.visible) {
+        toast.visible = false
+        showTimer = setTimeout(() => {
+          toast.message = message
+          toast.type = type
+          toast.visible = true
+          showTimer = null
+        }, 50)
+      } else {
+        toast.message = message
+        toast.type = type
+        toast.visible = true
+      }
     }
 
     const formatDate = (dateStr: string) => {
@@ -797,7 +809,7 @@ export default defineComponent({
             </style>
           </head>
           <body>
-            ${photos.map((p, i) => `<img src="${p}" alt="照片${i + 1}" onclick="window.open('${p}', '_blank')" />`).join('')}
+            ${photos.map((p, i) => `<img src="${getFullImageUrl(p)}" alt="照片${i + 1}" onclick="window.open('${getFullImageUrl(p)}', '_blank')" />`).join('')}
           </body>
           </html>
         `)
@@ -1309,6 +1321,7 @@ export default defineComponent({
       getStatusClass,
       getRemainingTimeClass,
       previewPhoto,
+      getFullImageUrl,
       WORK_STATUS,
       isAdmin,
       isDepartmentManager,

@@ -364,6 +364,7 @@ import { request } from '@/api/request'
 import type { ApiResponse, PaginatedResponse } from '@/types/api'
 import { SearchInput } from '@sstcp/shared'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 
 /**
  * 备品备件领用记录接口
@@ -502,15 +503,15 @@ export default defineComponent({
      */
     const handleSubmitReturn = async () => {
       if (!selectedItem.value) {
-        ElMessage.warning('请选择要归还的备品备件')
+        forceShowWarning('请选择要归还的备品备件')
         return
       }
       if (!returnQuantity.value || returnQuantity.value <= 0) {
-        ElMessage.warning('请输入归还数量')
+        forceShowWarning('请输入归还数量')
         return
       }
       if (returnQuantity.value > maxReturnQuantity.value) {
-        ElMessage.warning('归还数量不能超过待归还数量')
+        forceShowWarning('归还数量不能超过待归还数量')
         return
       }
 

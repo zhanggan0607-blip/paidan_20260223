@@ -146,6 +146,7 @@ import { request } from '@/api/request'
 import type { ApiResponse } from '@/types/api'
 import { formatDate } from '@/config/constants'
 import { ElMessage } from 'element-plus'
+import { forceShowWarning } from '../utils/message'
 
 export default defineComponent({
   name: 'WeeklyReportFill',
@@ -188,15 +189,15 @@ export default defineComponent({
      */
     const handleSubmit = async () => {
       if (!formData.value.workSummary) {
-        ElMessage.warning('请输入本周工作总结')
+        forceShowWarning('请输入本周工作总结')
         return
       }
 
       submitting.value = true
 
       try {
+        // 不传 report_id，由后端保存时实时生成唯一编号，避免预生成编号已被占用导致 409
         const response = (await request.post('/weekly-report', {
-          report_id: formData.value.reportId,
           report_date: formData.value.reportDate,
           work_summary: formData.value.workSummary,
           next_week_plan: formData.value.nextWeekPlan,
@@ -210,9 +211,9 @@ export default defineComponent({
         } else {
           ElMessage.error(response.message || '提交失败')
         }
-      } catch (error) {
+      } catch (error: any) {
         console.error('Failed to submit:', error)
-        ElMessage.error('提交失败，请重试')
+        ElMessage.error(error?.message || '提交失败，请重试')
       } finally {
         submitting.value = false
       }

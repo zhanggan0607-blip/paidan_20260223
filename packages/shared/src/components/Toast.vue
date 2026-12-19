@@ -37,26 +37,34 @@ const handleClick = () => {
   show.value = false
 }
 
+const triggerShow = () => {
+  show.value = false
+  setTimeout(() => {
+    show.value = true
+  }, 10)
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(() => {
+    show.value = false
+  }, props.duration)
+}
+
 watch(
   () => props.visible,
   (newVal) => {
     if (newVal) {
-      setTimeout(() => {
-        show.value = true
-      }, 10)
-
-      if (timer) {
-        clearTimeout(timer)
-      }
-
-      timer = setTimeout(() => {
-        show.value = false
-      }, props.duration)
+      triggerShow()
     } else {
       show.value = false
-      if (timer) {
-        clearTimeout(timer)
-      }
+      if (timer) clearTimeout(timer)
+    }
+  }
+)
+
+watch(
+  () => props.message,
+  () => {
+    if (props.visible) {
+      triggerShow()
     }
   }
 )
