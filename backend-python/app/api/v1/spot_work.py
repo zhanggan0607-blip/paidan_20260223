@@ -19,6 +19,7 @@ from app.schemas.common import ApiResponse, PaginatedResponse
 from app.schemas.spot_work import SpotWorkApprove, SpotWorkCreate, SpotWorkPartialUpdate, SpotWorkUpdate, WorkerInfo, QuickFillRequest, WorkersRequest
 from app.services.personnel import PersonnelService
 from app.services.spot_work import SpotWorkService
+from app.services.issue_log_service import IssueLogService, OperationStage
 from app.utils.work_order_id_generator import generate_spot_work_id
 
 logger = get_logger(__name__)
@@ -109,29 +110,51 @@ def quick_fill_spot_work(
     快速填报零星用工
     自动生成工单编号：YG-项目编号-年月日-序号
     """
-    service = SpotWorkService(db)
-
-    work = service.quick_fill(
-        project_id=dto.project_id,
-        project_name=dto.project_name,
-        plan_start_date=dto.plan_start_date,
-        plan_end_date=dto.plan_end_date,
-        work_content=dto.work_content,
-        remark=dto.remark,
-        client_contact=dto.client_contact,
-        client_contact_info=dto.client_contact_info,
-        photos=dto.photos,
-        signature=dto.signature,
-        maintenance_personnel=user_info.name,
-        operator_id=user_info.id,
-        operator_name=user_info.name
+    logger.info(
+        f"[quick-fill] 收到快速填报请求: user={user_info.name}(id={user_info.id}), "
+        f"project_id={dto.project_id}, project_name={dto.project_name}, "
+        f"plan_start_date={dto.plan_start_date}, plan_end_date={dto.plan_end_date}, "
+        f"work_content={'已填写' if dto.work_content else '空'}, "
+        f"worker_count={dto.worker_count}, "
+        f"photos_count={len(dto.photos) if dto.photos else 0}, "
+        f"has_signature={bool(dto.signature)}, "
+        f"client_contact={dto.client_contact or '空'}, "
+        f"client_contact_info={dto.client_contact_info or '空'}"
     )
 
-    return ApiResponse(
-        code=200,
-        message="提交成功",
-        data={"work_id": work.work_id}
-    )
+    try:
+        service = SpotWorkService(db)
+
+        work = service.quick_fill(
+            project_id=dto.project_id,
+            project_name=dto.project_name,
+            plan_start_date=dto.plan_start_date,
+            plan_end_date=dto.plan_end_date,
+            work_content=dto.work_content,
+            remark=dto.remark,
+            client_contact=dto.client_contact,
+            client_contact_info=dto.client_contact_info,
+            photos=dto.photos,
+            signature=dto.signature,
+            maintenance_personnel=user_info.name,
+            operator_id=user_info.id,
+            operator_name=user_info.name
+        )
+
+        logger.info(f"[quick-fill] 快速填报成功: work_id={work.work_id}, user={user_info.name}")
+
+        return ApiResponse(
+            code=200,
+            message="提交成功",
+            data={"work_id": work.work_id}
+        )
+    except Exception as e:
+        logger.error(
+            f"[quick-fill] 快速填报失败: user={user_info.name}, project_id={dto.project_id}, "
+            f"error_type={type(e).__name__}, error={str(e)}",
+            exc_info=True
+        )
+        raise
 
 
 @router.get("/workers", response_model=ApiResponse)
@@ -290,9 +313,16 @@ def save_workers(
         workers_data=workers_data
     )
 
+    if saved_count == 0 and skipped_count > 0:
+        return ApiResponse(
+            code=200,
+            message=f"施工人员已存在，无需重复提交，跳过{skipped_count}人",
+            data={"saved_count": saved_count, "skipped_count": skipped_count}
+        )
+
     return ApiResponse(
         code=200,
-        message=f"保存成功，新增{saved_count}人，跳过{skipped_count}人重复数据",
+        message=f"保存成功，新增{saved_count}人" + (f"，跳过{skipped_count}人重复数据" if skipped_count > 0 else ""),
         data={"saved_count": saved_count, "skipped_count": skipped_count}
     )
 
@@ -489,10 +519,21 @@ def submit_spot_work(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
+    logger.info(f"[提交零星用工] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), role={user_info.role}")
     from app.utils.work_order_utils import submit_work_order
     service = SpotWorkService(db)
-    work = submit_work_order(id, service, user_info, SpotWorkPartialUpdate)
-    return ApiResponse.success(work.to_dict(), "提交成功")
+    try:
+        work = submit_work_order(id, service, user_info, SpotWorkPartialUpdate)
+        logger.info(f"[提交零星用工] 成功: id={id}, 工单号={work.work_id}, 新状态={work.status}, 操作人={user_info.name}")
+        return ApiResponse.success(work.to_dict(), "提交成功")
+    except HTTPException as e:
+        logger.warning(f"[提交零星用工] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('spot_work', user_info.name, user_info.id, user_info.role, OperationStage.SUBMIT, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[提交零星用工] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('spot_work', user_info.name, user_info.id, user_info.role, OperationStage.SUBMIT, e, work_order_id=id)
+        raise
 
 
 @router.post("/{id}/recall", response_model=ApiResponse)
@@ -501,10 +542,21 @@ def recall_spot_work(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
+    logger.info(f"[撤回零星用工] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), role={user_info.role}")
     from app.utils.work_order_utils import recall_work_order
     service = SpotWorkService(db)
-    work = recall_work_order(id, service, user_info, SpotWorkPartialUpdate)
-    return ApiResponse.success(work.to_dict(), "撤回成功")
+    try:
+        work = recall_work_order(id, service, user_info, SpotWorkPartialUpdate)
+        logger.info(f"[撤回零星用工] 成功: id={id}, 工单号={work.work_id}, 新状态={work.status}, 操作人={user_info.name}")
+        return ApiResponse.success(work.to_dict(), "撤回成功")
+    except HTTPException as e:
+        logger.warning(f"[撤回零星用工] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('spot_work', user_info.name, user_info.id, user_info.role, OperationStage.RECALL, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[撤回零星用工] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('spot_work', user_info.name, user_info.id, user_info.role, OperationStage.RECALL, e, work_order_id=id)
+        raise
 
 
 @router.post("/{id}/approve", response_model=ApiResponse)
@@ -514,10 +566,21 @@ def approve_spot_work(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_manager_user)
 ):
+    logger.info(f"[审批零星用工] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), approved={dto.approved}, reject_reason={dto.reject_reason}")
     from app.utils.work_order_utils import approve_work_order
     service = SpotWorkService(db)
-    work, message = approve_work_order(id, dto, service, user_info, SpotWorkPartialUpdate)
-    return ApiResponse.success(work.to_dict(), message)
+    try:
+        work, message = approve_work_order(id, dto, service, user_info, SpotWorkPartialUpdate)
+        logger.info(f"[审批零星用工] 成功: id={id}, 工单号={work.work_id}, 新状态={work.status}, 操作人={user_info.name}, 消息={message}")
+        return ApiResponse.success(work.to_dict(), message)
+    except HTTPException as e:
+        logger.warning(f"[审批零星用工] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('spot_work', user_info.name, user_info.id, user_info.role, OperationStage.APPROVE, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[审批零星用工] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('spot_work', user_info.name, user_info.id, user_info.role, OperationStage.APPROVE, e, work_order_id=id)
+        raise
 
 
 @router.delete("/{id}", response_model=ApiResponse)

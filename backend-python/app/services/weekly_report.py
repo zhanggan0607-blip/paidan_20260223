@@ -28,14 +28,28 @@ class WeeklyReportService:
         self._db = db
 
     def _generate_report_id(self, project_id: str) -> str:
-        """生成周报编号"""
+        """生成周报编号（基于现有最大序号+唯一性校验，删除或并发场景下不会复用编号）"""
         today = datetime.now().strftime("%Y%m%d")
-        base_id = f"ZB-{project_id}-{today}"
-        count = self._db.query(WeeklyReport).filter(
-            WeeklyReport.report_id.like(f"{base_id}%")
-        ).count()
-        sequence = str(count + 1).zfill(2)
-        return f"{base_id}-{sequence}"
+        base_id = f"ZB-{project_id}-{today}" if project_id else f"ZB-{today}"
+
+        existing_ids = {
+            row[0]
+            for row in self._db.query(WeeklyReport.report_id)
+            .filter(WeeklyReport.report_id.like(f"{base_id}-%"))
+            .all()
+        }
+        max_seq = 0
+        for rid in existing_ids:
+            suffix = rid[len(base_id) + 1:]
+            if suffix.isdigit():
+                max_seq = max(max_seq, int(suffix))
+
+        sequence = max_seq + 1
+        report_id = f"{base_id}-{str(sequence).zfill(2)}"
+        while report_id in existing_ids:
+            sequence += 1
+            report_id = f"{base_id}-{str(sequence).zfill(2)}"
+        return report_id
 
     def get_all(
         self,

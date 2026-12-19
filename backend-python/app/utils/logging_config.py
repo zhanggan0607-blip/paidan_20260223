@@ -195,12 +195,16 @@ def setup_logging(
     access_handler.setLevel(logging.INFO)
     access_handler.setFormatter(StructuredJsonFormatter())
 
+    from app.middleware.request_logging import RequestContextFilter
+    request_context_filter = RequestContextFilter()
+
     access_logger = logging.getLogger('access')
     access_logger.setLevel(logging.INFO)
     access_logger.propagate = False
     if access_logger.handlers:
         access_logger.handlers.clear()
     access_logger.addHandler(access_handler)
+    access_logger.addFilter(request_context_filter)
 
     root_logger = logging.getLogger()
     root_logger.setLevel(log_level)
@@ -211,6 +215,7 @@ def setup_logging(
     root_logger.addHandler(console_handler)
     root_logger.addHandler(app_handler)
     root_logger.addHandler(error_handler)
+    root_logger.addFilter(request_context_filter)
 
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)

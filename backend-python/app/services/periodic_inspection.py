@@ -295,6 +295,17 @@ class PeriodicInspectionService(BaseService):
             self._validate_maintenance_personnel(dto.maintenance_personnel)
 
         existing_inspection = self.get_by_id(id)
+        old_status = existing_inspection.status
+
+        logger.debug(
+            f"[partial_update 开始] id={id}, 工单号={existing_inspection.inspection_id}, "
+            f"当前状态={old_status}, 责任人={existing_inspection.maintenance_personnel}, "
+            f"操作人={operator_name}(id={operator_id}), "
+            f"DTO字段: status={dto.status}, signature={'有' if dto.signature is not None else '无'}, "
+            f"execution_result={'有' if dto.execution_result is not None else '无'}, "
+            f"remarks={'有' if dto.remarks is not None else '无'}, "
+            f"reject_reason={dto.reject_reason}"
+        )
 
         if dto.signature is not None:
             if dto.signature == '':
@@ -311,13 +322,67 @@ class PeriodicInspectionService(BaseService):
             existing_inspection.status = dto.status
             if dto.status == '已完成' and not existing_inspection.actual_completion_date:
                 existing_inspection.actual_completion_date = datetime.now()
+                logger.debug(f"[partial_update 设置完成时间] id={id}, actual_completion_date={existing_inspection.actual_completion_date}")
         if dto.reject_reason is not None:
             existing_inspection.reject_reason = dto.reject_reason
 
         result = self.repository.update(existing_inspection)
         self.sync_service.sync_order_to_work_plan(PLAN_TYPE_INSPECTION, result)
+
+        if dto.status is not None and old_status != dto.status:
+            logger.info(
+                f"[partial_update 状态变更] id={id}, 工单号={result.inspection_id}, "
+                f"{old_status} -> {dto.status}, 操作人={operator_name}(id={operator_id}), "
+                f"actual_completion_date={result.actual_completion_date}, "
+                f"reject_reason={dto.reject_reason or '无'}"
+            )
+            if operator_name:
+                self._log_status_transition(
+                    result.id, result.inspection_id,
+                    old_status, dto.status,
+                    operator_id, operator_name, dto.reject_reason
+                )
+        else:
+            logger.debug(f"[partial_update 无状态变更] id={id}, old_status={old_status}, dto.status={dto.status}")
+
         self.commit()
+        logger.debug(f"[partial_update 完成] id={id}, 最终状态={result.status}, 已提交事务")
         return result
+
+    def _log_status_transition(
+        self,
+        work_order_id: int,
+        work_order_no: str,
+        old_status: str,
+        new_status: str,
+        operator_id: int | None,
+        operator_name: str | None,
+        reject_reason: str | None = None
+    ) -> None:
+        """记录工单状态流转操作日志"""
+        transitions = {
+            ('执行中', '待确认'): ('submit', '提交', '员工提交工单'),
+            ('待确认', '执行中'): ('recall', '撤回', '员工撤回工单'),
+            ('待确认', '已完成'): ('approve', '审批通过', '部门经理审批通过'),
+            ('待确认', '已退回'): ('reject', '审批退回', f'部门经理审批退回，原因：{reject_reason or "无"}'),
+        }
+        transition = transitions.get((old_status, new_status))
+        if not transition:
+            logger.info(f"状态变更未匹配标准操作类型: {old_status} -> {new_status}, 工单={work_order_no}")
+            return
+
+        operation_type, operation_type_name, remark = transition
+        self._create_operation_log(
+            work_order_type='periodic_inspection',
+            work_order_id=work_order_id,
+            work_order_no=work_order_no,
+            operator_name=operator_name,
+            operator_id=operator_id,
+            operation_type=operation_type,
+            operation_type_name=operation_type_name,
+            remark=remark
+        )
+        logger.info(f"[操作日志] 工单 {work_order_no} 状态变更: {old_status} -> {new_status}, 操作人={operator_name}, 类型={operation_type}")
 
     def get_all_unpaginated(self) -> list[PeriodicInspection]:
         """

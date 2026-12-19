@@ -43,11 +43,16 @@ def generate_report_id(
     today = datetime.now().strftime("%Y%m%d")
     base_id = f"ZB-{today}"
 
-    count = db.query(WeeklyReport).filter(
-        WeeklyReport.report_id.like(f"{base_id}%")
-    ).count()
+    rows = db.query(WeeklyReport.report_id).filter(
+        WeeklyReport.report_id.like(f"{base_id}-%")
+    ).all()
+    max_seq = 0
+    for (rid,) in rows:
+        suffix = rid[len(base_id) + 1:]
+        if suffix.isdigit():
+            max_seq = max(max_seq, int(suffix))
 
-    sequence = str(count + 1).zfill(2)
+    sequence = str(max_seq + 1).zfill(2)
     report_id = f"{base_id}-{sequence}"
 
     return ApiResponse(

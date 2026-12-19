@@ -20,9 +20,14 @@ class CustomerRepository:
                 query = query.filter(Customer.name.ilike(f"%{name}%"))
             if client_names:
                 query = query.filter(Customer.name.in_(client_names))
+            if contact_person:
+                from app.models.customer_contact import CustomerContact
+                query = query.join(CustomerContact, Customer.id == CustomerContact.customer_id).filter(
+                    CustomerContact.contact_person.ilike(f"%{contact_person}%")
+                )
 
-            total = query.count()
-            items = query.order_by(Customer.created_at.desc(), Customer.id.desc()).offset(skip).limit(limit).all()
+            total = query.distinct().count()
+            items = query.order_by(Customer.created_at.desc(), Customer.id.desc()).offset(skip).limit(limit).distinct().all()
 
             return items, total
         except Exception as e:

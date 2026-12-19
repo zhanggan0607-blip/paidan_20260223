@@ -128,12 +128,18 @@ class SpotWorkService(BaseService):
         """
         work_id = dto.work_id
         if work_id and self.repository.exists_by_work_id(work_id):
+            logger.warning(f"[create] 工单编号重复: work_id={work_id}")
             raise DuplicateException("用工单编号已存在")
 
         if not work_id:
             work_id = self.generate_work_id(dto.project_id)
 
         default_status = get_default_spot_work_status(self._db)
+        logger.info(
+            f"[create] 创建零星用工: work_id={work_id}, project_id={dto.project_id}, "
+            f"project_name={dto.project_name}, status={dto.status or default_status}, "
+            f"maintenance_personnel={dto.maintenance_personnel}"
+        )
 
         photos_value = dto.photos if dto.photos is not None else None
 
@@ -246,6 +252,13 @@ class SpotWorkService(BaseService):
             DuplicateException: 工单编号已存在
         """
         existing_work = self.get_by_id(id)
+        old_status = existing_work.status
+
+        logger.debug(
+            f"[零星用工partial_update 开始] id={id}, 工单号={existing_work.work_id}, "
+            f"当前状态={old_status}, 责任人={existing_work.maintenance_personnel}, "
+            f"操作人={operator_name}(id={operator_id}), dto.status={dto.status}"
+        )
 
         if dto.work_id is not None:
             if existing_work.work_id != dto.work_id and self.repository.exists_by_work_id(dto.work_id):
@@ -284,8 +297,59 @@ class SpotWorkService(BaseService):
 
         result = self.repository.update(existing_work)
         self.sync_service.sync_order_to_work_plan(PLAN_TYPE_SPOTWORK, result)
+
+        if dto.status is not None and old_status != dto.status:
+            logger.info(
+                f"[零星用工状态变更] id={id}, 工单号={result.work_id}, "
+                f"{old_status} -> {dto.status}, 操作人={operator_name}(id={operator_id})"
+            )
+            if operator_name:
+                self._log_status_transition(
+                    result.id, result.work_id,
+                    old_status, dto.status,
+                    operator_id, operator_name, dto.reject_reason,
+                    'spot_work', '零星用工单'
+                )
+
         self._db.commit()
         return result
+
+    def _log_status_transition(
+        self,
+        work_order_id: int,
+        work_order_no: str,
+        old_status: str,
+        new_status: str,
+        operator_id: int | None,
+        operator_name: str | None,
+        reject_reason: str | None,
+        order_type: str,
+        order_type_name: str
+    ) -> None:
+        """记录工单状态流转操作日志"""
+        transitions = {
+            ('执行中', '待确认'): ('submit', '提交', '员工提交工单'),
+            ('待确认', '执行中'): ('recall', '撤回', '员工撤回工单'),
+            ('待确认', '已完成'): ('approve', '审批通过', '部门经理审批通过'),
+            ('待确认', '已退回'): ('reject', '审批退回', f'部门经理审批退回，原因：{reject_reason or "无"}'),
+        }
+        transition = transitions.get((old_status, new_status))
+        if not transition:
+            logger.info(f"状态变更未匹配标准操作类型: {old_status} -> {new_status}, 工单={work_order_no}")
+            return
+
+        operation_type, operation_type_name_cn, remark = transition
+        self._create_operation_log(
+            work_order_type=order_type,
+            work_order_id=work_order_id,
+            work_order_no=work_order_no,
+            operator_name=operator_name,
+            operator_id=operator_id,
+            operation_type=operation_type,
+            operation_type_name=operation_type_name_cn,
+            remark=remark
+        )
+        logger.info(f"[操作日志] {order_type_name} {work_order_no} 状态变更: {old_status} -> {new_status}, 操作人={operator_name}, 类型={operation_type}")
 
     def delete(self, id: int, user_id: int = None, operator_name: str = None) -> None:
         """
@@ -502,6 +566,11 @@ class SpotWorkService(BaseService):
         """
         from app.utils.id_card_validator import validate_id_card
 
+        logger.info(
+            f"[save_workers] 开始保存: project_id={project_id}, project_name={project_name}, "
+            f"start_date={start_date}, end_date={end_date}, workers_count={len(workers_data)}"
+        )
+
         try:
             start = datetime.strptime(start_date, '%Y-%m-%d') if start_date else None
             end = datetime.strptime(end_date, '%Y-%m-%d') if end_date else None
@@ -579,12 +648,30 @@ class SpotWorkService(BaseService):
                 include_unlinked=True
             )
             if existing_unlinked:
-                logger.info(
-                    f"施工人员已存在但未关联工单，跳过重复创建: name={worker_data.get('name')}, "
-                    f"id_card={masked_id_card}"
-                )
-                skipped_count += 1
-                continue
+                if existing_unlinked.spot_work_id is None:
+                    # 未关联工单的工人记录，更新信息而不是跳过
+                    logger.info(
+                        f"施工人员已存在但未关联工单，更新记录: name={worker_data.get('name')}, "
+                        f"id_card={masked_id_card}"
+                    )
+                    existing_unlinked.name = worker_data.get('name', existing_unlinked.name)
+                    existing_unlinked.gender = worker_data.get('gender', existing_unlinked.gender)
+                    existing_unlinked.birth_date = worker_data.get('birthDate', existing_unlinked.birth_date)
+                    existing_unlinked.address = worker_data.get('address', existing_unlinked.address)
+                    existing_unlinked.issuing_authority = worker_data.get('issuingAuthority', existing_unlinked.issuing_authority)
+                    existing_unlinked.valid_period = worker_data.get('validPeriod', existing_unlinked.valid_period)
+                    existing_unlinked.id_card_front = worker_data.get('idCardFront', existing_unlinked.id_card_front)
+                    existing_unlinked.id_card_back = worker_data.get('idCardBack', existing_unlinked.id_card_back)
+                    existing_unlinked.project_name = project_name
+                    saved_count += 1
+                    continue
+                else:
+                    logger.info(
+                        f"施工人员已存在且已关联工单，跳过重复创建: name={worker_data.get('name')}, "
+                        f"id_card={masked_id_card}, spot_work_id={existing_unlinked.spot_work_id}"
+                    )
+                    skipped_count += 1
+                    continue
 
             reuse_check = self.repository.check_worker_can_be_reused(id_card_number)
             
@@ -629,11 +716,11 @@ class SpotWorkService(BaseService):
         if workers_to_create:
             self.repository.create_workers_batch(workers_to_create)
             self._db.commit()
-            logger.info(f"施工人员已提交到数据库，新增 {saved_count} 条")
+            logger.info(f"[save_workers] 施工人员已提交到数据库，新增 {saved_count} 条")
         else:
-            logger.warning(f"没有需要新增的施工人员，全部 {skipped_count} 条为重复数据")
+            logger.warning(f"[save_workers] 没有需要新增的施工人员，全部 {skipped_count} 条为重复数据")
 
-        logger.info(f"施工人员保存完成，新增 {saved_count} 条，跳过 {skipped_count} 条重复数据")
+        logger.info(f"[save_workers] 保存完成: 新增={saved_count}, 跳过={skipped_count}, project_id={project_id}")
         return saved_count, skipped_count
 
     @staticmethod
@@ -694,6 +781,13 @@ class SpotWorkService(BaseService):
             创建的工单对象
         """
         work_id = self.generate_work_id(project_id)
+        logger.info(
+            f"[quick-fill] 开始快速填报: project_id={project_id}, project_name={project_name}, "
+            f"plan_start_date={plan_start_date}, plan_end_date={plan_end_date}, "
+            f"work_content={'已填写' if work_content else '空'}, "
+            f"maintenance_personnel={maintenance_personnel}, operator={operator_name}, "
+            f"generated_work_id={work_id}"
+        )
 
         photos_list = None
         if photos:
@@ -724,14 +818,18 @@ class SpotWorkService(BaseService):
         )
 
         work = self.create(create_dto, operator_id, operator_name)
+        logger.info(f"[quick-fill] 工单创建完成: work_id={work.work_id}, id={work.id}, status={work.status}")
 
         if work.id:
-            self._link_workers_to_spot_work(
+            linked_count = self._link_workers_to_spot_work(
                 spot_work_id=work.id,
                 project_id=project_id,
                 start_date=plan_start_date,
                 end_date=plan_end_date
             )
+            logger.info(f"[quick-fill] 工人关联完成: work_id={work.work_id}, linked_count={linked_count}")
+        else:
+            logger.warning(f"[quick-fill] 工单创建后 id 为空: work_id={work.work_id}")
 
         if operator_name and work.id:
             self._create_operation_log(

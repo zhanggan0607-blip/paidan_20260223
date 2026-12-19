@@ -281,6 +281,11 @@ class SpotWorkRepository(BaseRepository[SpotWork]):
         """
         检查施工人员是否可以被复用（关联的工单是否已完成）
 
+        逻辑：
+        1. 未关联工单（spot_work_id=None）→ 允许复用
+        2. 已关联工单 → 查该工单状态，已完成则允许复用，未完成则不允许
+        3. 关联的工单已被删除 → 允许复用
+
         Args:
             id_card_number: 身份证号码
 
@@ -300,15 +305,45 @@ class SpotWorkRepository(BaseRepository[SpotWork]):
                     'work_status': None
                 }
 
+            # 未关联工单，允许复用
+            if worker.spot_work_id is None:
+                return {
+                    'exists': True,
+                    'can_reuse': True,
+                    'worker_info': {
+                        'name': worker.name,
+                        'project_id': worker.project_id,
+                        'project_name': worker.project_name,
+                        'id_card_number': worker.id_card_number
+                    },
+                    'work_status': None,
+                    'work_id': None
+                }
+
+            # 通过 spot_work_id 直接查关联的工单
             work = self.db.query(SpotWork).filter(
-                SpotWork.project_id == worker.project_id,
-                SpotWork.plan_start_date == worker.start_date,
-                SpotWork.plan_end_date == worker.end_date,
+                SpotWork.id == worker.spot_work_id,
                 SpotWork.is_deleted == False
             ).first()
 
-            work_status = work.status if work else None
-            can_reuse = work_status == '已完成' if work else True
+            if not work:
+                # 关联的工单已被删除，允许复用
+                return {
+                    'exists': True,
+                    'can_reuse': True,
+                    'worker_info': {
+                        'name': worker.name,
+                        'project_id': worker.project_id,
+                        'project_name': worker.project_name,
+                        'id_card_number': worker.id_card_number
+                    },
+                    'work_status': None,
+                    'work_id': None
+                }
+
+            work_status = work.status
+            # 已完成、已退回的工单允许复用；待确认、待审核等进行中的状态不允许
+            can_reuse = work_status in ('已完成', '已退回')
 
             return {
                 'exists': True,
@@ -320,7 +355,7 @@ class SpotWorkRepository(BaseRepository[SpotWork]):
                     'id_card_number': worker.id_card_number
                 },
                 'work_status': work_status,
-                'work_id': work.work_id if work else None
+                'work_id': work.work_id
             }
         except Exception as e:
             logger.error(f"检查施工人员是否可复用失败: {str(e)}")

@@ -285,6 +285,13 @@ class TemporaryRepairService(BaseService):
             self._validate_maintenance_personnel(dto.maintenance_personnel)
 
         existing_repair = self.get_by_id(id)
+        old_status = existing_repair.status
+
+        logger.debug(
+            f"[临时维修partial_update 开始] id={id}, 工单号={existing_repair.repair_id}, "
+            f"当前状态={old_status}, 责任人={existing_repair.maintenance_personnel}, "
+            f"操作人={operator_name}(id={operator_id}), dto.status={dto.status}"
+        )
 
         if dto.repair_id is not None:
             if existing_repair.repair_id != dto.repair_id and self.repository.exists_by_repair_id(dto.repair_id):
@@ -329,8 +336,59 @@ class TemporaryRepairService(BaseService):
 
         result = self.repository.update(existing_repair)
         self.sync_service.sync_order_to_work_plan(PLAN_TYPE_REPAIR, result)
+
+        if dto.status is not None and old_status != dto.status:
+            logger.info(
+                f"[临时维修状态变更] id={id}, 工单号={result.repair_id}, "
+                f"{old_status} -> {dto.status}, 操作人={operator_name}(id={operator_id})"
+            )
+            if operator_name:
+                self._log_status_transition(
+                    result.id, result.repair_id,
+                    old_status, dto.status,
+                    operator_id, operator_name, dto.reject_reason,
+                    'temporary_repair', '临时维修单'
+                )
+
         self._db.commit()
         return result
+
+    def _log_status_transition(
+        self,
+        work_order_id: int,
+        work_order_no: str,
+        old_status: str,
+        new_status: str,
+        operator_id: int | None,
+        operator_name: str | None,
+        reject_reason: str | None,
+        order_type: str,
+        order_type_name: str
+    ) -> None:
+        """记录工单状态流转操作日志"""
+        transitions = {
+            ('执行中', '待确认'): ('submit', '提交', '员工提交工单'),
+            ('待确认', '执行中'): ('recall', '撤回', '员工撤回工单'),
+            ('待确认', '已完成'): ('approve', '审批通过', '部门经理审批通过'),
+            ('待确认', '已退回'): ('reject', '审批退回', f'部门经理审批退回，原因：{reject_reason or "无"}'),
+        }
+        transition = transitions.get((old_status, new_status))
+        if not transition:
+            logger.info(f"状态变更未匹配标准操作类型: {old_status} -> {new_status}, 工单={work_order_no}")
+            return
+
+        operation_type, operation_type_name_cn, remark = transition
+        self._create_operation_log(
+            work_order_type=order_type,
+            work_order_id=work_order_id,
+            work_order_no=work_order_no,
+            operator_name=operator_name,
+            operator_id=operator_id,
+            operation_type=operation_type,
+            operation_type_name=operation_type_name_cn,
+            remark=remark
+        )
+        logger.info(f"[操作日志] {order_type_name} {work_order_no} 状态变更: {old_status} -> {new_status}, 操作人={operator_name}, 类型={operation_type}")
 
     def delete(self, id: int, user_id: int = None, operator_name: str = None) -> None:
         """

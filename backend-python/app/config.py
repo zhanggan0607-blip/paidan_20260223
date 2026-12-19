@@ -80,7 +80,7 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             origins = [origin.strip() for origin in v.split(',')]
             for origin in origins:
-                if origin.startswith('http://') and origin not in ('http://localhost:5173', 'http://localhost:5180', 'http://localhost:8000', 'http://localhost:3000'):
+                if origin.startswith('http://') and origin not in ('http://localhost:5173', 'http://localhost:5180', 'http://localhost:8000', 'http://localhost:3000', 'http://localhost:4173'):
                     from app.utils.logging_config import get_logger
                     get_logger(__name__).warning(f"CORS 包含不安全的 HTTP 源: {origin}，生产环境建议仅使用 HTTPS")
             return origins

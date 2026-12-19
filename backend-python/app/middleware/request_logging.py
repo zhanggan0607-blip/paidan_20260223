@@ -1,11 +1,35 @@
 import time
 import uuid
 import logging
+import contextvars
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
 from app.utils.logging_config import get_access_logger
+
+
+_request_context = contextvars.ContextVar('request_context', default=None)
+
+
+def get_request_context():
+    return _request_context.get()
+
+
+class RequestContextFilter(logging.Filter):
+    def filter(self, record):
+        ctx = _request_context.get()
+        if ctx:
+            record.request_id = ctx.get('request_id', '-')
+            record.trace_id = ctx.get('request_id', '-')
+            record.user_id = ctx.get('user_id', '-')
+        else:
+            record.request_id = '-'
+            record.trace_id = '-'
+            record.user_id = '-'
+        if not hasattr(record, 'module_name'):
+            record.module_name = record.name
+        return True
 
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
@@ -33,16 +57,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
 
         request.state.user_id = user_id
 
-        old_factory = logging.getLogRecordFactory()
-
-        def record_factory(*args, **kwargs):
-            record = old_factory(*args, **kwargs)
-            record.request_id = request_id
-            record.trace_id = request_id
-            record.user_id = user_id
-            return record
-
-        logging.setLogRecordFactory(record_factory)
+        _request_context.set({'request_id': request_id, 'user_id': user_id})
 
         access_logger = get_access_logger()
 
@@ -109,5 +124,3 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                 exc_info=True,
             )
             raise
-        finally:
-            logging.setLogRecordFactory(old_factory)

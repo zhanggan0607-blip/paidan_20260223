@@ -26,12 +26,32 @@ class ProjectInfoService(BaseService):
         self.repository = ProjectInfoRepository(db)
         super().__init__(db)
 
+    def _generate_project_id(self) -> str:
+        from sqlalchemy import func as sa_func
+        from sqlalchemy.orm import Query
+        existing_ids = self._db.query(ProjectInfo.project_id).filter(
+            ProjectInfo.project_id.op('~')('^PJ\\d+$')
+        ).all()
+        max_num = 0
+        for (pid,) in existing_ids:
+            try:
+                num = int(pid.replace('PJ', ''))
+                if num > max_num:
+                    max_num = num
+            except ValueError:
+                continue
+        if max_num == 0:
+            all_count = self._db.query(sa_func.count(ProjectInfo.id)).scalar() or 0
+            max_num = all_count
+        return f"PJ{max_num + 1:04d}"
+
     def _sync_customer_data(self, client_name: str, client_contact: str | None, client_contact_info: str | None, address: str | None, client_contact_position: str | None):
         """
         同步客户数据到customer表
         如果客户不存在则创建，存在则更新
 
-        注意：此方法不自行commit/rollback，由调用方统一管理事务
+        使用savepoint(begin_nested)确保IntegrityError时仅回滚客户创建操作，
+        不影响外层事务中已添加的project_info等数据
         """
         from app.models.customer import Customer
 
@@ -58,8 +78,26 @@ class ProjectInfoService(BaseService):
                 address=address or '',
                 contact_position=client_contact_position or ''
             )
-            self._db.add(new_customer)
-            logger.info(f"自动创建客户: {client_name}")
+            savepoint = self._db.begin_nested()
+            try:
+                self._db.add(new_customer)
+                self._db.flush()
+                logger.info(f"自动创建客户: {client_name}")
+            except IntegrityError:
+                savepoint.rollback()
+                existing_customer = self._db.query(Customer).filter(Customer.name == client_name).first()
+                if existing_customer:
+                    if client_contact and client_contact != existing_customer.contact_person:
+                        existing_customer.contact_person = client_contact
+                    if client_contact_info and client_contact_info != existing_customer.phone:
+                        existing_customer.phone = client_contact_info
+                    if address and address != existing_customer.address:
+                        existing_customer.address = address
+                    if client_contact_position and client_contact_position != existing_customer.contact_position:
+                        existing_customer.contact_position = client_contact_position
+                    logger.info(f"同步更新已有客户信息(冲突恢复): {client_name}")
+                else:
+                    raise
 
     def get_all(
         self,
@@ -142,7 +180,10 @@ class ProjectInfoService(BaseService):
         """
         logger.info(f"📥 [Service] 开始创建项目: project_id={dto.project_id}, project_name={dto.project_name}")
 
-        if self.repository.exists_by_project_id(dto.project_id):
+        if not dto.project_id:
+            dto.project_id = self._generate_project_id()
+
+        if dto.project_id and self.repository.exists_by_project_id(dto.project_id):
             logger.error(f"❌ [Service] 项目编号已存在: {dto.project_id}")
             raise DuplicateException("项目编号已存在")
 
@@ -153,6 +194,8 @@ class ProjectInfoService(BaseService):
             ).first()
             if not contact:
                 raise ValidationException(f"客户联系人ID {dto.client_contact_id} 不存在")
+            if contact.customer and contact.customer.name != dto.client_name:
+                raise ValidationException(f"所选联系人不属于客户「{dto.client_name}」，请重新选择")
 
         project_info = ProjectInfo(
             project_id=dto.project_id,
@@ -231,6 +274,8 @@ class ProjectInfoService(BaseService):
             ).first()
             if not contact:
                 raise ValidationException(f"客户联系人ID {dto.client_contact_id} 不存在")
+            if contact.customer and contact.customer.name != dto.client_name:
+                raise ValidationException(f"所选联系人不属于客户「{dto.client_name}」，请重新选择")
 
         old_project_name = existing_project.project_name
         old_client_name = existing_project.client_name
@@ -585,7 +630,8 @@ class ProjectInfoService(BaseService):
 
     def get_user_project_ids(self, user_name: str) -> list[str]:
         """
-        获取用户关联的项目ID列表（通过项目运维人员字段关联）
+        获取用户关联的项目ID列表
+        通过项目经理和工单运维人员关联
 
         Args:
             user_name: 用户名
@@ -593,8 +639,27 @@ class ProjectInfoService(BaseService):
         Returns:
             项目ID列表
         """
-        projects = self._db.query(ProjectInfo.project_id).filter(
+        project_ids = set()
+
+        manager_projects = self._db.query(ProjectInfo.project_id).filter(
             ProjectInfo.project_manager == user_name
         ).all()
-        project_ids = [p[0] for p in projects if p[0]]
-        return project_ids if project_ids else []
+        for p in manager_projects:
+            if p[0]:
+                project_ids.add(p[0])
+
+        from app.models.work_plan import WorkPlan
+        from app.models.periodic_inspection import PeriodicInspection
+        from app.models.temporary_repair import TemporaryRepair
+        from app.models.spot_work import SpotWork
+
+        for Model in [WorkPlan, PeriodicInspection, TemporaryRepair, SpotWork]:
+            if hasattr(Model, 'maintenance_personnel') and hasattr(Model, 'project_id'):
+                rows = self._db.query(Model.project_id).filter(
+                    Model.maintenance_personnel.like(f'%{user_name}%')
+                ).all()
+                for r in rows:
+                    if r[0]:
+                        project_ids.add(r[0])
+
+        return list(project_ids) if project_ids else []

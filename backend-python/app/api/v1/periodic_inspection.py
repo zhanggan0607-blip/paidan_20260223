@@ -17,6 +17,7 @@ from app.schemas.periodic_inspection import (
     PeriodicInspectionUpdate,
 )
 from app.services.periodic_inspection import PeriodicInspectionService
+from app.services.issue_log_service import IssueLogService, OperationStage
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/periodic-inspection", tags=["Periodic Inspection Management"])
@@ -209,10 +210,21 @@ def submit_periodic_inspection(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
+    logger.info(f"[提交定期巡检] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), role={user_info.role}")
     from app.utils.work_order_utils import submit_work_order
     service = PeriodicInspectionService(db)
-    inspection = submit_work_order(id, service, user_info, PeriodicInspectionPartialUpdate)
-    return ApiResponse.success(inspection.to_dict(), "提交成功")
+    try:
+        inspection = submit_work_order(id, service, user_info, PeriodicInspectionPartialUpdate)
+        logger.info(f"[提交定期巡检] 成功: id={id}, 工单号={inspection.inspection_id}, 新状态={inspection.status}, 操作人={user_info.name}")
+        return ApiResponse.success(inspection.to_dict(), "提交成功")
+    except HTTPException as e:
+        logger.warning(f"[提交定期巡检] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('periodic_inspection', user_info.name, user_info.id, user_info.role, OperationStage.SUBMIT, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[提交定期巡检] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('periodic_inspection', user_info.name, user_info.id, user_info.role, OperationStage.SUBMIT, e, work_order_id=id)
+        raise
 
 
 @router.post("/{id}/recall", response_model=ApiResponse)
@@ -221,10 +233,21 @@ def recall_periodic_inspection(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
+    logger.info(f"[撤回定期巡检] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), role={user_info.role}")
     from app.utils.work_order_utils import recall_work_order
     service = PeriodicInspectionService(db)
-    inspection = recall_work_order(id, service, user_info, PeriodicInspectionPartialUpdate)
-    return ApiResponse.success(inspection.to_dict(), "撤回成功")
+    try:
+        inspection = recall_work_order(id, service, user_info, PeriodicInspectionPartialUpdate)
+        logger.info(f"[撤回定期巡检] 成功: id={id}, 工单号={inspection.inspection_id}, 新状态={inspection.status}, 操作人={user_info.name}")
+        return ApiResponse.success(inspection.to_dict(), "撤回成功")
+    except HTTPException as e:
+        logger.warning(f"[撤回定期巡检] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('periodic_inspection', user_info.name, user_info.id, user_info.role, OperationStage.RECALL, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[撤回定期巡检] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('periodic_inspection', user_info.name, user_info.id, user_info.role, OperationStage.RECALL, e, work_order_id=id)
+        raise
 
 
 @router.post("/{id}/approve", response_model=ApiResponse)
@@ -234,10 +257,21 @@ def approve_periodic_inspection(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_manager_user)
 ):
+    logger.info(f"[审批定期巡检] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), approved={dto.approved}, reject_reason={dto.reject_reason}")
     from app.utils.work_order_utils import approve_work_order
     service = PeriodicInspectionService(db)
-    inspection, message = approve_work_order(id, dto, service, user_info, PeriodicInspectionPartialUpdate)
-    return ApiResponse.success(inspection.to_dict(), message)
+    try:
+        inspection, message = approve_work_order(id, dto, service, user_info, PeriodicInspectionPartialUpdate)
+        logger.info(f"[审批定期巡检] 成功: id={id}, 工单号={inspection.inspection_id}, 新状态={inspection.status}, 操作人={user_info.name}, 消息={message}")
+        return ApiResponse.success(inspection.to_dict(), message)
+    except HTTPException as e:
+        logger.warning(f"[审批定期巡检] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('periodic_inspection', user_info.name, user_info.id, user_info.role, OperationStage.APPROVE, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[审批定期巡检] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('periodic_inspection', user_info.name, user_info.id, user_info.role, OperationStage.APPROVE, e, work_order_id=id)
+        raise
 
 
 @router.delete("/{id}", response_model=ApiResponse)

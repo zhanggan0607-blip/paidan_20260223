@@ -22,6 +22,7 @@ from app.models.temporary_repair import TemporaryRepair
 from app.models.uploaded_file import UploadedFile
 from app.models.weekly_report import WeeklyReport
 from app.models.work_order_operation_log import WorkOrderOperationLog
+from app.models.work_order_issue_log import WorkOrderIssueLog
 from app.models.work_plan import WorkPlan
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     'RepairToolsIssue',
     'RepairToolsInbound',
     'WorkOrderOperationLog',
+    'WorkOrderIssueLog',
     'OperationType',
     'Dictionary',
     'UploadedFile',

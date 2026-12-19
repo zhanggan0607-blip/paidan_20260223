@@ -23,6 +23,7 @@ from app.schemas.temporary_repair import (
     TemporaryRepairUpdate,
 )
 from app.services.temporary_repair import TemporaryRepairService
+from app.services.issue_log_service import IssueLogService, OperationStage
 from app.utils.work_order_id_generator import generate_repair_id
 
 logger = get_logger(__name__)
@@ -248,10 +249,21 @@ def submit_temporary_repair(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
+    logger.info(f"[提交临时维修] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), role={user_info.role}")
     from app.utils.work_order_utils import submit_work_order
     service = TemporaryRepairService(db)
-    repair = submit_work_order(id, service, user_info, TemporaryRepairPartialUpdate)
-    return ApiResponse.success(repair.to_dict(), "提交成功")
+    try:
+        repair = submit_work_order(id, service, user_info, TemporaryRepairPartialUpdate)
+        logger.info(f"[提交临时维修] 成功: id={id}, 工单号={repair.repair_id}, 新状态={repair.status}, 操作人={user_info.name}")
+        return ApiResponse.success(repair.to_dict(), "提交成功")
+    except HTTPException as e:
+        logger.warning(f"[提交临时维修] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('temporary_repair', user_info.name, user_info.id, user_info.role, OperationStage.SUBMIT, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[提交临时维修] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('temporary_repair', user_info.name, user_info.id, user_info.role, OperationStage.SUBMIT, e, work_order_id=id)
+        raise
 
 
 @router.post("/{id}/recall", response_model=ApiResponse)
@@ -260,10 +272,21 @@ def recall_temporary_repair(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_current_user_required)
 ):
+    logger.info(f"[撤回临时维修] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), role={user_info.role}")
     from app.utils.work_order_utils import recall_work_order
     service = TemporaryRepairService(db)
-    repair = recall_work_order(id, service, user_info, TemporaryRepairPartialUpdate)
-    return ApiResponse.success(repair.to_dict(), "撤回成功")
+    try:
+        repair = recall_work_order(id, service, user_info, TemporaryRepairPartialUpdate)
+        logger.info(f"[撤回临时维修] 成功: id={id}, 工单号={repair.repair_id}, 新状态={repair.status}, 操作人={user_info.name}")
+        return ApiResponse.success(repair.to_dict(), "撤回成功")
+    except HTTPException as e:
+        logger.warning(f"[撤回临时维修] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('temporary_repair', user_info.name, user_info.id, user_info.role, OperationStage.RECALL, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[撤回临时维修] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('temporary_repair', user_info.name, user_info.id, user_info.role, OperationStage.RECALL, e, work_order_id=id)
+        raise
 
 
 @router.post("/{id}/approve", response_model=ApiResponse)
@@ -273,10 +296,21 @@ def approve_temporary_repair(
     db: Session = Depends(get_db),
     user_info: UserInfo = Depends(get_manager_user)
 ):
+    logger.info(f"[审批临时维修] 开始: id={id}, 操作人={user_info.name}(id={user_info.id}), approved={dto.approved}, reject_reason={dto.reject_reason}")
     from app.utils.work_order_utils import approve_work_order
     service = TemporaryRepairService(db)
-    repair, message = approve_work_order(id, dto, service, user_info, TemporaryRepairPartialUpdate)
-    return ApiResponse.success(repair.to_dict(), message)
+    try:
+        repair, message = approve_work_order(id, dto, service, user_info, TemporaryRepairPartialUpdate)
+        logger.info(f"[审批临时维修] 成功: id={id}, 工单号={repair.repair_id}, 新状态={repair.status}, 操作人={user_info.name}, 消息={message}")
+        return ApiResponse.success(repair.to_dict(), message)
+    except HTTPException as e:
+        logger.warning(f"[审批临时维修] 失败: id={id}, 操作人={user_info.name}, 错误={e.detail}")
+        IssueLogService(db).log_from_exception('temporary_repair', user_info.name, user_info.id, user_info.role, OperationStage.APPROVE, e, work_order_id=id)
+        raise
+    except Exception as e:
+        logger.error(f"[审批临时维修] 异常: id={id}, 操作人={user_info.name}, 错误={str(e)}", exc_info=True)
+        IssueLogService(db).log_from_exception('temporary_repair', user_info.name, user_info.id, user_info.role, OperationStage.APPROVE, e, work_order_id=id)
+        raise
 
 
 @router.delete("/{id}", response_model=ApiResponse)

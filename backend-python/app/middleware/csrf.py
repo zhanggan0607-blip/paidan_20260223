@@ -25,7 +25,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
     """
 
     SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-    SKIP_PATHS = {"/api/v1/auth/login", "/api/v1/auth/login-json", "/api/v1/health", "/"}
+    SKIP_PATHS = {"/api/v1/auth/login", "/api/v1/auth/login-json", "/api/v1/auth/refresh", "/api/v1/health", "/"}
 
     def __init__(self, app: FastAPI):
         super().__init__(app)
