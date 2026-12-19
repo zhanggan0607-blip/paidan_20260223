@@ -1,6 +1,6 @@
 services:
   paidan-backend:
-    image: sstcp-backend:${APP_VERSION:-v2.3.6}
+    image: sstcp-backend:${APP_VERSION:-v2.3.8}
     container_name: paidan-backend
     restart: always
     ports:
@@ -12,7 +12,7 @@ services:
       ALIYUN_ACCESS_KEY_ID: ${ALIYUN_ACCESS_KEY_ID}
       ALIYUN_ACCESS_KEY_SECRET: ${ALIYUN_ACCESS_KEY_SECRET}
       CORS_ORIGINS: ${CORS_ORIGINS}
-      APP_VERSION: ${APP_VERSION:-v2.3.4}
+      APP_VERSION: ${APP_VERSION:-v2.3.8}
       TZ: Asia/Shanghai
     volumes:
       - paidan_uploads:/app/uploads
@@ -26,9 +26,11 @@ services:
       start_period: 30s
 
   paidan-frontend-h5:
-    image: sstcp-frontend-h5:${APP_VERSION:-v2.3.4}
+    image: sstcp-frontend-h5:${APP_VERSION:-v2.3.8}
     container_name: paidan-frontend-h5
     restart: always
+    ports:
+      - "127.0.0.1:8082:80"
     depends_on:
       paidan-backend:
         condition: service_healthy
@@ -41,9 +43,11 @@ services:
       retries: 3
 
   paidan-frontend-pc:
-    image: sstcp-frontend-pc:${APP_VERSION:-v2.3.4}
+    image: sstcp-frontend-pc:${APP_VERSION:-v2.3.8}
     container_name: paidan-frontend-pc
     restart: always
+    ports:
+      - "127.0.0.1:8081:80"
     depends_on:
       paidan-backend:
         condition: service_healthy
