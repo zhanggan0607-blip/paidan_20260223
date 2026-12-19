@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue'
-import { showLoadingToast, closeToast, showSuccessToast, showFailToast } from 'vant'
+import { showLoadingToast, closeToast, showSuccessToast } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { sparePartsService } from '../services'
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables'
+const { formRef, validateRequired } = useFormValidation()
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import type { SparePartsStock } from '../types/api'
@@ -19,9 +22,9 @@ const currentUser = computed(() => userStore.currentUser)
 /**
  * 判断是否可以新增入库（管理员或部门经理）
  */
-const canInbound = computed(() => {
+const canInbound = () => {
   return userStore.isManager || userStore.isDepartmentManager
-})
+}
 
 const existingProductNames = computed(() => {
   const names = new Set<string>()
@@ -104,14 +107,13 @@ const fetchStockList = async () => {
  * 提交入库
  */
 const handleSubmitInbound = async () => {
-  if (!inboundForm.value.productName) {
-    showFailToast('请输入产品名称')
+  if (
+    !validateRequired([
+      { key: 'productName', label: '产品名称', value: () => inboundForm.value.productName },
+      { key: 'quantity', label: '入库数量', value: () => inboundForm.value.quantity },
+    ])
+  )
     return
-  }
-  if (inboundForm.value.quantity <= 0) {
-    showFailToast('请输入有效数量')
-    return
-  }
 
   loading.value = true
   showLoadingToast({ message: '提交中...', forbidClick: true })
@@ -142,11 +144,11 @@ const handleSubmitInbound = async () => {
       }
       fetchStockList()
     } else {
-      showFailToast(response.message || '入库失败')
+      forceShowFailToast(response.message || '入库失败')
     }
   } catch (error) {
     console.error('Failed to submit:', error)
-    showFailToast('入库失败，请重试')
+    forceShowFailToast('入库失败，请重试')
   } finally {
     loading.value = false
     closeToast()
@@ -195,7 +197,7 @@ onMounted(() => {
         shape="round"
         class="search-input"
       />
-      <van-button v-if="canInbound" type="primary" size="small" @click="openInboundPopup">
+      <van-button v-if="canInbound()" type="primary" size="small" @click="openInboundPopup">
         新增入库
       </van-button>
     </div>
@@ -236,72 +238,74 @@ onMounted(() => {
           <span class="popup-title">新增备品备件库存</span>
           <van-icon name="cross" @click="showInboundPopup = false" />
         </div>
-        <van-cell-group inset>
-          <van-field
-            v-model="inboundForm.productName"
-            name="product_name"
-            label="产品名称"
-            placeholder="请输入或选择产品名称"
-            required
-          >
-            <template #input>
-              <input
-                v-model="inboundForm.productName"
-                list="productNames"
-                placeholder="请输入或选择产品名称"
-                class="datalist-input"
-              />
-              <datalist id="productNames">
-                <option v-for="name in existingProductNames" :key="name" :value="name" />
-              </datalist>
-            </template>
-          </van-field>
-          <van-field
-            v-model="inboundForm.brand"
-            name="brand"
-            label="品牌"
-            placeholder="请输入品牌"
-          />
-          <van-field
-            v-model="inboundForm.model"
-            name="model"
-            label="产品型号"
-            placeholder="请输入产品型号"
-          />
-          <van-field
-            v-model="inboundForm.quantity"
-            name="quantity"
-            type="number"
-            label="入库数量"
-            placeholder="请输入入库数量"
-            required
-          />
-          <van-field
-            v-model="inboundForm.supplier"
-            name="supplier"
-            label="供应商"
-            placeholder="请输入供应商"
-          />
-          <van-field v-model="inboundForm.unit" name="unit" label="单位" placeholder="请输入单位">
-            <template #input>
-              <select id="unit" v-model="inboundForm.unit" name="unit" class="unit-select">
-                <option value="件">件</option>
-                <option value="个">个</option>
-                <option value="套">套</option>
-                <option value="箱">箱</option>
-                <option value="台">台</option>
-              </select>
-            </template>
-          </van-field>
-          <van-field
-            v-model="inboundForm.remarks"
-            name="remarks"
-            label="备注"
-            placeholder="请输入备注"
-            type="textarea"
-            rows="2"
-          />
-        </van-cell-group>
+        <van-form ref="formRef">
+          <van-cell-group inset>
+            <van-field
+              v-model="inboundForm.productName"
+              name="product_name"
+              label="产品名称"
+              placeholder="请输入或选择产品名称"
+              required
+            >
+              <template #input>
+                <input
+                  v-model="inboundForm.productName"
+                  list="productNames"
+                  placeholder="请输入或选择产品名称"
+                  class="datalist-input"
+                />
+                <datalist id="productNames">
+                  <option v-for="name in existingProductNames" :key="name" :value="name" />
+                </datalist>
+              </template>
+            </van-field>
+            <van-field
+              v-model="inboundForm.brand"
+              name="brand"
+              label="品牌"
+              placeholder="请输入品牌"
+            />
+            <van-field
+              v-model="inboundForm.model"
+              name="model"
+              label="产品型号"
+              placeholder="请输入产品型号"
+            />
+            <van-field
+              v-model="inboundForm.quantity"
+              name="quantity"
+              type="number"
+              label="入库数量"
+              placeholder="请输入入库数量"
+              required
+            />
+            <van-field
+              v-model="inboundForm.supplier"
+              name="supplier"
+              label="供应商"
+              placeholder="请输入供应商"
+            />
+            <van-field v-model="inboundForm.unit" name="unit" label="单位" placeholder="请输入单位">
+              <template #input>
+                <select id="unit" v-model="inboundForm.unit" name="unit" class="unit-select">
+                  <option value="件">件</option>
+                  <option value="个">个</option>
+                  <option value="套">套</option>
+                  <option value="箱">箱</option>
+                  <option value="台">台</option>
+                </select>
+              </template>
+            </van-field>
+            <van-field
+              v-model="inboundForm.remarks"
+              name="remarks"
+              label="备注"
+              placeholder="请输入备注"
+              type="textarea"
+              rows="2"
+            />
+          </van-cell-group>
+        </van-form>
         <div class="popup-footer">
           <van-button type="primary" block :loading="loading" @click="handleSubmitInbound">
             提交入库单

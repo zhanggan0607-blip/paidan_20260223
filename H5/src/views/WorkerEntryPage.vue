@@ -5,17 +5,12 @@ import {
   showLoadingToast,
   closeToast,
   showSuccessToast,
-  showFailToast,
   showConfirmDialog,
 } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { spotWorkService, ocrService, uploadService } from '../services'
-import {
-  compressImage,
-  blobToFile,
-  validateIdCard,
-  maskIdCard,
-} from '@sstcp/shared'
-import { useNavigation } from '../composables'
+import { compressImage, blobToFile, validateIdCard, maskIdCard } from '@sstcp/shared'
+import { useNavigation, useFormValidation } from '../composables'
 import { getUploadUrl } from '../utils/uploadUrl'
 
 interface WorkerInfo {
@@ -34,6 +29,7 @@ interface WorkerInfo {
 const route = useRoute()
 const router = useRouter()
 const { goBack } = useNavigation()
+const { formRef, requiredRule, idCardRule, validateRequired, validateForm, showValidationToast } = useFormValidation()
 
 const projectId = ref('')
 const projectName = ref('')
@@ -120,19 +116,19 @@ const handleExistingWorkerSelect = async (worker: WorkerInfo) => {
     const alreadyInList = workerList.value.some((w) => w.idCardNumber === worker.idCardNumber)
 
     if (alreadyInList) {
-      showFailToast('该人员已在当前列表中')
+      showValidationToast('该人员已在当前列表中')
       return
     }
 
     if (existingInfo.duplicate_in_work) {
-      showFailToast(
+      showValidationToast(
         `该身份证已在本工单中录入！\n姓名：${existingInfo.name}\n同一工单中同一身份证只能上传一次`
       )
       return
     }
 
     if (!existingInfo.can_reuse) {
-      showFailToast(
+      showValidationToast(
         `该身份证已录入未完成工单！\n姓名：${existingInfo.name}\n项目：${existingInfo.project_name}\n工单号：${existingInfo.work_id}\n状态：${existingInfo.work_status}`
       )
       return
@@ -210,7 +206,7 @@ const handleDeleteWorker = async (index: number) => {
       showLoadingToast({ message: '删除中...', forbidClick: true })
       const response = await spotWorkService.deleteWorker(worker.id)
       if (response.code !== 200) {
-        showFailToast(response.message || '删除失败')
+        forceShowFailToast(response.message || '删除失败')
         return
       }
     }
@@ -218,7 +214,7 @@ const handleDeleteWorker = async (index: number) => {
     workerList.value.splice(index, 1)
     showSuccessToast('删除成功')
   } catch {
-    showFailToast('删除失败，请重试')
+    forceShowFailToast('删除失败，请重试')
   }
 }
 
@@ -317,12 +313,12 @@ const selectImage = async (side: 'front' | 'back', useCamera: boolean) => {
           }
         } else {
           console.error('图片上传失败:', uploadResponse.message)
-          showFailToast('图片上传失败，请重试')
+          forceShowFailToast('图片上传失败，请重试')
           return
         }
       } catch (uploadError) {
         console.error('图片上传失败:', uploadError)
-        showFailToast('图片上传失败，请重试')
+        forceShowFailToast('图片上传失败，请重试')
         return
       }
 
@@ -345,7 +341,7 @@ const selectImage = async (side: 'front' | 'back', useCamera: boolean) => {
               currentWorker.value.idCardNumber = ocrData.idCardNumber
               if (ocrData.validationWarning) {
                 idCardError.value = ocrData.validationWarning
-                showFailToast(`身份证识别有误：${ocrData.validationWarning}，请核实后手动修改`)
+                forceShowFailToast(`身份证识别有误：${ocrData.validationWarning}，请核实后手动修改`)
               } else {
                 const validation = validateIdCard(ocrData.idCardNumber)
                 if (!validation.valid) {
@@ -363,12 +359,12 @@ const selectImage = async (side: 'front' | 'back', useCamera: boolean) => {
                         const existingInfo = checkResponse.data
                         if (existingInfo.duplicate_in_work) {
                           idCardError.value = '该身份证号码已在本工单中录入，不能重复上传'
-                          showFailToast(
+                          showValidationToast(
                             `该身份证已在本工单中录入！\n姓名：${existingInfo.name}\n同一工单中同一身份证只能上传一次`
                           )
                         } else if (!existingInfo.can_reuse) {
                           idCardError.value = '该身份证号码已存在，不能重复录入'
-                          showFailToast(
+                          showValidationToast(
                             `该身份证已录入未完成工单！\n姓名：${existingInfo.name}\n项目：${existingInfo.project_name}\n工单号：${existingInfo.work_id}\n状态：${existingInfo.work_status}`
                           )
                         } else {
@@ -391,17 +387,17 @@ const selectImage = async (side: 'front' | 'back', useCamera: boolean) => {
           }
 
           if (side === 'front' && !ocrData.name && !ocrData.idCardNumber) {
-            showFailToast('身份证识别失败，请确保图片清晰')
+            forceShowFailToast('身份证识别失败，请确保图片清晰')
             ocrFailed = true
           } else if (side === 'back' && !ocrData.issuingAuthority && !ocrData.validPeriod) {
-            showFailToast('身份证反面识别失败，请确保图片清晰')
+            forceShowFailToast('身份证反面识别失败，请确保图片清晰')
             ocrFailed = true
           }
         } else if (ocrResponse.code !== 200) {
           if (ocrResponse.code === 503) {
-            showFailToast('OCR服务暂未配置，请手动填写信息')
+            forceShowFailToast('OCR服务暂未配置，请手动填写信息')
           } else {
-            showFailToast(ocrResponse.message || 'OCR识别失败')
+            forceShowFailToast(ocrResponse.message || 'OCR识别失败')
           }
           ocrFailed = true
         }
@@ -410,15 +406,15 @@ const selectImage = async (side: 'front' | 'back', useCamera: boolean) => {
         const errorStatus = ocrError?.status
         const errorMessage = ocrError?.message
         if (errorStatus === 429) {
-          showFailToast('操作过于频繁，请稍后再试')
+          forceShowFailToast('操作过于频繁，请稍后再试')
         } else if (errorStatus === 503) {
-          showFailToast('OCR服务暂未配置，请手动填写信息')
+          forceShowFailToast('OCR服务暂未配置，请手动填写信息')
         } else if (errorStatus === 422) {
-          showFailToast('身份证图片格式不正确，请重新拍照')
+          forceShowFailToast('身份证图片格式不正确，请重新拍照')
         } else if (errorMessage) {
-          showFailToast(`OCR识别失败：${errorMessage}，请手动填写`)
+          forceShowFailToast(`OCR识别失败：${errorMessage}，请手动填写`)
         } else {
-          showFailToast('OCR识别失败，请手动填写信息')
+          forceShowFailToast('OCR识别失败，请手动填写信息')
         }
         ocrFailed = true
       }
@@ -434,7 +430,7 @@ const selectImage = async (side: 'front' | 'back', useCamera: boolean) => {
         currentWorker.value.idCardBack = ''
       }
       const errorMsg = error?.message || error?.data?.message || '上传失败，请重试'
-      showFailToast(errorMsg)
+      forceShowFailToast(errorMsg)
     }
   }
 
@@ -486,31 +482,13 @@ const handleIdCardChange = () => {
   }
 }
 
-const handleSaveWorker = () => {
-  if (!currentWorker.value.name) {
-    showFailToast('请输入姓名')
-    return
-  }
-  if (!currentWorker.value.gender) {
-    showFailToast('请输入性别')
-    return
-  }
-  if (!currentWorker.value.birthDate) {
-    showFailToast('请输入出生日期')
-    return
-  }
-  if (!currentWorker.value.address) {
-    showFailToast('请输入住址')
-    return
-  }
-  if (!currentWorker.value.idCardNumber) {
-    showFailToast('请输入身份证号码')
-    return
-  }
+const handleSaveWorker = async () => {
+  const formValid = await validateForm()
+  if (!formValid) return
 
-  const idCardValidation = validateIdCard(currentWorker.value.idCardNumber)
+  const idCardValidation = validateIdCard(currentWorker.value.idCardNumber || '')
   if (!idCardValidation.valid) {
-    showFailToast(idCardValidation.message)
+    showValidationToast(idCardValidation.message)
     return
   }
 
@@ -530,7 +508,7 @@ const handleSaveWorker = () => {
   const validatedBirthDate = idCardValidation.birthDate || ''
 
   if (validatedBirthDate && normalizedBirthDate !== validatedBirthDate) {
-    showFailToast(`身份证号码与出生日期不匹配，根据身份证应为${validatedBirthDate}`)
+    showValidationToast(`身份证号码与出生日期不匹配，根据身份证应为${validatedBirthDate}`)
     return
   }
 
@@ -546,24 +524,16 @@ const handleSaveWorker = () => {
   const validatedGender = normalizeGender(idCardValidation.gender)
 
   if (validatedGender && normalizedGender !== validatedGender) {
-    showFailToast(`身份证号码与性别不匹配，根据身份证应为${validatedGender}`)
+    showValidationToast(`身份证号码与性别不匹配，根据身份证应为${validatedGender}`)
     return
   }
 
-  if (!currentWorker.value.issuingAuthority) {
-    showFailToast('请上传身份证反面以自动识别签发机关，或手动输入签发机关')
-    return
-  }
-  if (!currentWorker.value.validPeriod) {
-    showFailToast('请上传身份证反面以自动识别有效期限，或手动输入有效期限')
-    return
-  }
   if (!currentWorker.value.idCardFront) {
-    showFailToast('请上传身份证正面照片')
+    showValidationToast('请上传身份证正面照片')
     return
   }
   if (!currentWorker.value.idCardBack) {
-    showFailToast('请上传身份证反面照片')
+    showValidationToast('请上传身份证反面照片')
     return
   }
 
@@ -571,7 +541,7 @@ const handleSaveWorker = () => {
     (w, idx) => w.idCardNumber === currentWorker.value.idCardNumber && idx !== editingIndex.value
   )
   if (duplicateInList) {
-    showFailToast('该身份证号码已在当前列表中，同一工单中同一身份证只能上传一次')
+    showValidationToast('该身份证号码已在当前列表中，同一工单中同一身份证只能上传一次')
     return
   }
 
@@ -589,15 +559,25 @@ const handleSaveWorker = () => {
  * 提交表单
  */
 const handleSubmit = async () => {
+  console.log('[WorkerEntry] ===== 保存施工人员开始 =====')
+  console.log('[WorkerEntry] 人员数量:', workerList.value.length, '项目:', projectId.value, '日期:', workDateStart.value, '-', workDateEnd.value)
+
   if (workerList.value.length === 0) {
-    showFailToast('请至少添加一名施工人员')
+    console.warn('[WorkerEntry] 人员列表为空，阻止提交')
+    showValidationToast('请至少添加一名施工人员')
     return
   }
 
   for (let i = 0; i < workerList.value.length; i++) {
     const worker = workerList.value[i]
     if (!worker.name || !worker.idCardNumber || !worker.idCardFront || !worker.idCardBack) {
-      showFailToast(`第${i + 1}个施工人员信息不完整，请检查`)
+      console.warn('[WorkerEntry] 第' + (i + 1) + '个人员信息不完整:', {
+        name: worker.name || '空',
+        hasIdCard: !!worker.idCardNumber,
+        hasFront: !!worker.idCardFront,
+        hasBack: !!worker.idCardBack,
+      })
+      showValidationToast(`第${i + 1}个施工人员信息不完整，请检查`)
       return
     }
   }
@@ -606,7 +586,7 @@ const handleSubmit = async () => {
   showLoadingToast({ message: '提交中...', forbidClick: true })
 
   try {
-    const workersData = workerList.value.map((worker) => {
+    const workersData = workerList.value.map((worker, idx) => {
       const data: any = {
         name: worker.name,
         idCardNumber: worker.idCardNumber,
@@ -618,39 +598,61 @@ const handleSubmit = async () => {
       if (worker.address) data.address = worker.address
       if (worker.issuingAuthority) data.issuingAuthority = worker.issuingAuthority
       if (worker.validPeriod) data.validPeriod = worker.validPeriod
+      console.log(`[WorkerEntry] 人员${idx + 1}: name=${worker.name}, idCard=${worker.idCardNumber?.substring(0, 3)}****${worker.idCardNumber?.slice(-4)}`)
       return data
     })
 
-    const response = await spotWorkService.saveWorkers({
+    const requestData = {
       project_id: projectId.value,
       project_name: projectName.value,
       start_date: workDateStart.value,
       end_date: workDateEnd.value,
       workers: workersData,
+    }
+    console.log('[WorkerEntry] 发送 saveWorkers 请求:', {
+      project_id: requestData.project_id,
+      start_date: requestData.start_date,
+      end_date: requestData.end_date,
+      workers_count: requestData.workers.length,
     })
+
+    const response = await spotWorkService.saveWorkers(requestData)
+    console.log('[WorkerEntry] saveWorkers 响应:', { code: response.code, message: response.message, data: response.data })
+
     if (response.code === 200) {
-      const personCount = workerList.value.length
-      let dayCount = 1
-      if (workDateStart.value && workDateEnd.value) {
-        const startDate = new Date(workDateStart.value)
-        const endDate = new Date(workDateEnd.value)
-        const diffTime = Math.abs(endDate.getTime() - startDate.getTime())
-        dayCount = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1
+      const savedCount = response.data?.saved_count ?? 0
+      const skippedCount = response.data?.skipped_count ?? 0
+
+      if (savedCount === 0 && skippedCount > 0) {
+        console.warn('[WorkerEntry] 全部人员被跳过:', { savedCount, skippedCount })
+        showSuccessToast(response.message || '施工人员已存在')
+      } else {
+        const personCount = workerList.value.length
+        let dayCount = 1
+        if (workDateStart.value && workDateEnd.value) {
+          const startDate = new Date(workDateStart.value)
+          const endDate = new Date(workDateEnd.value)
+          const diffTime = Math.abs(endDate.getTime() - startDate.getTime())
+          dayCount = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1
+        }
+        const workDays = personCount * dayCount
+        console.log('[WorkerEntry] 保存成功:', { savedCount, skippedCount, personCount, dayCount, workDays })
+        showSuccessToast(
+          `提交成功，共${personCount}人，${workDays}工天（${personCount}人×${dayCount}天）`
+        )
       }
-      const workDays = personCount * dayCount
-      showSuccessToast(
-        `提交成功，共${personCount}人，${workDays}工天（${personCount}人×${dayCount}天）`
-      )
       router.back()
     } else {
-      showFailToast(response.message || '提交失败')
+      console.warn('[WorkerEntry] 保存返回非200:', response.code, response.message)
+      forceShowFailToast(response.message || '提交失败')
     }
   } catch (error) {
-    console.error('Failed to submit:', error)
-    showFailToast('提交失败，请重试')
+    console.error('[WorkerEntry] 保存异常:', error)
+    forceShowFailToast('提交失败，请重试')
   } finally {
     loading.value = false
     closeToast()
+    console.log('[WorkerEntry] ===== 保存施工人员结束 =====')
   }
 }
 
@@ -794,110 +796,119 @@ onActivated(() => {
           <span class="popup-title">{{ editingIndex >= 0 ? '编辑施工人员' : '添加施工人员' }}</span>
           <van-icon name="cross" @click="showAddPopup = false" />
         </div>
-        <div class="popup-body">
-          <van-cell-group inset title="身份证照片">
-            <van-cell title="身份证正面" is-link @click="handleUploadIdCard('front')">
-              <template #value>
-                <div class="id-card-preview">
-                  <img
-                    v-if="currentWorker.idCardFront"
-                    :src="getUploadUrl(currentWorker.idCardFront)"
-                    alt="正面"
-                    loading="lazy"
-                    @error="onIdCardImageError($event, 'idCardFront')"
-                  />
-                  <div v-else class="id-card-placeholder">
-                    <van-icon name="photograph" size="24" />
-                    <span>点击上传</span>
+        <van-form ref="formRef">
+          <div class="popup-body">
+            <van-cell-group inset title="身份证照片">
+              <van-cell title="身份证正面" is-link @click="handleUploadIdCard('front')">
+                <template #value>
+                  <div class="id-card-preview">
+                    <img
+                      v-if="currentWorker.idCardFront"
+                      :src="getUploadUrl(currentWorker.idCardFront)"
+                      alt="正面"
+                      loading="lazy"
+                      @error="onIdCardImageError($event, 'idCardFront')"
+                    />
+                    <div v-else class="id-card-placeholder">
+                      <van-icon name="photograph" size="24" />
+                      <span>点击上传</span>
+                    </div>
                   </div>
-                </div>
-              </template>
-            </van-cell>
-            <van-cell title="身份证反面" is-link @click="handleUploadIdCard('back')">
-              <template #value>
-                <div class="id-card-preview">
-                  <img
-                    v-if="currentWorker.idCardBack"
-                    :src="getUploadUrl(currentWorker.idCardBack)"
-                    alt="反面"
-                    loading="lazy"
-                    @error="onIdCardImageError($event, 'idCardBack')"
-                  />
-                  <div v-else class="id-card-placeholder">
-                    <van-icon name="photograph" size="24" />
-                    <span>点击上传</span>
+                </template>
+              </van-cell>
+              <van-cell title="身份证反面" is-link @click="handleUploadIdCard('back')">
+                <template #value>
+                  <div class="id-card-preview">
+                    <img
+                      v-if="currentWorker.idCardBack"
+                      :src="getUploadUrl(currentWorker.idCardBack)"
+                      alt="反面"
+                      loading="lazy"
+                      @error="onIdCardImageError($event, 'idCardBack')"
+                    />
+                    <div v-else class="id-card-placeholder">
+                      <van-icon name="photograph" size="24" />
+                      <span>点击上传</span>
+                    </div>
                   </div>
-                </div>
-              </template>
-            </van-cell>
-          </van-cell-group>
+                </template>
+              </van-cell>
+            </van-cell-group>
 
-          <van-cell-group inset title="身份信息">
-            <van-field
-              v-model="currentWorker.name"
-              name="name"
-              label="姓名"
-              placeholder="请输入姓名"
-              required
-            />
-            <van-field
-              v-model="currentWorker.idCardNumber"
-              name="id_card_number"
-              label="身份证号"
-              placeholder="请输入18位身份证号码"
-              required
-              maxlength="18"
-              :error-message="idCardError"
-              @input="handleIdCardChange"
-            />
-            <van-field
-              v-model="currentWorker.gender"
-              name="gender"
-              label="性别"
-              placeholder="输入身份证后自动填充"
-              readonly
-              required
-            />
-            <van-field
-              v-model="currentWorker.birthDate"
-              name="birth_date"
-              label="出生日期"
-              placeholder="输入身份证后自动填充"
-              readonly
-              required
-            />
-            <van-field
-              v-model="currentWorker.address"
-              name="address"
-              label="住址"
-              placeholder="请输入住址"
-              type="textarea"
-              rows="2"
-              autosize
-              required
-            />
-          </van-cell-group>
+            <van-cell-group inset title="身份信息">
+              <van-field
+                v-model="currentWorker.name"
+                name="name"
+                label="姓名"
+                placeholder="请输入姓名"
+                required
+                :rules="requiredRule('姓名')"
+              />
+              <van-field
+                v-model="currentWorker.idCardNumber"
+                name="id_card_number"
+                label="身份证号"
+                placeholder="请输入18位身份证号码"
+                required
+                maxlength="18"
+                :error-message="idCardError"
+                :rules="[...requiredRule('身份证号码'), ...idCardRule()]"
+                @input="handleIdCardChange"
+              />
+              <van-field
+                v-model="currentWorker.gender"
+                name="gender"
+                label="性别"
+                placeholder="输入身份证后自动填充"
+                readonly
+                required
+                :rules="requiredRule('性别')"
+              />
+              <van-field
+                v-model="currentWorker.birthDate"
+                name="birth_date"
+                label="出生日期"
+                placeholder="输入身份证后自动填充"
+                readonly
+                required
+                :rules="requiredRule('出生日期')"
+              />
+              <van-field
+                v-model="currentWorker.address"
+                name="address"
+                label="住址"
+                placeholder="请输入住址"
+                type="textarea"
+                rows="2"
+                autosize
+                required
+                :rules="requiredRule('住址')"
+              />
+            </van-cell-group>
 
-          <van-cell-group inset title="证件信息">
-            <van-field
-              v-model="currentWorker.issuingAuthority"
-              name="issuing_authority"
-              label="签发机关"
-              placeholder="请输入签发机关"
-              required
-            />
-            <van-field
-              v-model="currentWorker.validPeriod"
-              name="valid_period"
-              label="有效期限"
-              placeholder="请输入有效期限"
-              required
-            />
-          </van-cell-group>
-        </div>
-        <div class="popup-footer">
-          <van-button type="primary" block @click="handleSaveWorker"> 保存 </van-button>
-        </div>
+            <van-cell-group inset title="证件信息">
+              <van-field
+                v-model="currentWorker.issuingAuthority"
+                name="issuing_authority"
+                label="签发机关"
+                placeholder="请输入签发机关"
+                required
+                :rules="requiredRule('签发机关')"
+              />
+              <van-field
+                v-model="currentWorker.validPeriod"
+                name="valid_period"
+                label="有效期限"
+                placeholder="请输入有效期限"
+                required
+                :rules="requiredRule('有效期限')"
+              />
+            </van-cell-group>
+          </div>
+          <div class="popup-footer">
+            <van-button type="primary" block @click="handleSaveWorker"> 保存 </van-button>
+          </div>
+        </van-form>
       </div>
     </van-popup>
 

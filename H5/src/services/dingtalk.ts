@@ -85,28 +85,40 @@ export const dingtalkService = {
       }
 
       const tryRequestAuthCode = (dd: any) => {
+        const authTimeout = setTimeout(() => {
+          reject(new Error('获取钉钉授权码超时，请刷新重试'))
+        }, 15000)
+
+        const wrapCallback = (fn: Function) => {
+          return (...args: any[]) => {
+            clearTimeout(authTimeout)
+            fn(...args)
+          }
+        }
+
         if (dd.requestAuthCode) {
           dd.requestAuthCode({
             corpId,
             clientId,
-            onSuccess: (result: { code: string }) => {
+            onSuccess: wrapCallback((result: { code: string }) => {
               resolve(result.code)
-            },
-            onFail: (err: any) => {
+            }),
+            onFail: wrapCallback((err: any) => {
               reject(new Error(`获取钉钉授权码失败: ${err.message || err.errorMessage || JSON.stringify(err)}`))
-            },
+            }),
           })
         } else if (dd.runtime && dd.runtime.permission && dd.runtime.permission.requestAuthCode) {
           dd.runtime.permission.requestAuthCode({
             corpId,
-            onSuccess: (result: { code: string }) => {
+            onSuccess: wrapCallback((result: { code: string }) => {
               resolve(result.code)
-            },
-            onFail: (err: any) => {
+            }),
+            onFail: wrapCallback((err: any) => {
               reject(new Error(`获取钉钉授权码失败: ${err.message || err.errorMessage || JSON.stringify(err)}`))
-            },
+            }),
           })
         } else {
+          clearTimeout(authTimeout)
           reject(new Error('钉钉JSAPI不支持免登接口'))
         }
       }

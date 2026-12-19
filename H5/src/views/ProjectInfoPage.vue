@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { showToast, showConfirmDialog, showSuccessToast } from 'vant'
 import { projectInfoService, customerService, authService } from '../services'
 import { SearchInput } from '@sstcp/shared'
-import { useNavigation } from '../composables'
+import { useNavigation, useFormValidation } from '../composables'
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import type { Customer, ProjectInfo } from '../types/api'
@@ -12,6 +12,7 @@ import type { CustomerContact } from '../services/customer'
 
 const route = useRoute()
 const { goBack } = useNavigation()
+const { formRef, requiredRule, requiredSelectRule, validateRequired } = useFormValidation()
 
 const loading = ref(false)
 const isEdit = ref(false)
@@ -202,50 +203,71 @@ const onEndDateConfirm = ({ selectedValues }: { selectedValues: string[] }) => {
   showEndDatePicker.value = false
 }
 
-const validateForm = (): boolean => {
-  if (!formData.value?.project_id?.trim()) {
-    showToast('请输入项目编号')
+const validateForm = async (): Promise<boolean> => {
+  const pickerValid = validateRequired([
+    {
+      key: 'project_id',
+      label: '项目编号',
+      value: () => formData.value?.project_id,
+      message: '请输入项目编号',
+    },
+    {
+      key: 'project_name',
+      label: '项目名称',
+      value: () => formData.value?.project_name,
+      message: '请输入项目名称',
+    },
+    {
+      key: 'completion_date',
+      label: '开始日期',
+      value: () => formData.value?.completion_date,
+      message: '请选择开始日期',
+    },
+    {
+      key: 'maintenance_end_date',
+      label: '结束日期',
+      value: () => formData.value?.maintenance_end_date,
+      message: '请选择结束日期',
+    },
+    {
+      key: 'maintenance_period',
+      label: '维保频率',
+      value: () => formData.value?.maintenance_period,
+      message: '请选择维保频率',
+    },
+    {
+      key: 'client_name',
+      label: '客户单位',
+      value: () => formData.value?.client_name?.trim(),
+      message: '请选择客户单位',
+    },
+    {
+      key: 'address',
+      label: '客户地址',
+      value: () => formData.value?.address,
+      message: '请输入客户地址',
+    },
+  ])
+  if (!pickerValid) return false
+
+  formRef.value?.resetValidation()
+  try {
+    await formRef.value?.validate()
+  } catch {
     return false
   }
-  if (!formData.value?.project_name?.trim()) {
-    showToast('请输入项目名称')
-    return false
-  }
-  if (!formData.value?.completion_date) {
-    showToast('请选择开始日期')
-    return false
-  }
-  if (!formData.value?.maintenance_end_date) {
-    showToast('请选择结束日期')
-    return false
-  }
-  if (!formData.value?.maintenance_period) {
-    showToast('请选择维保频率')
-    return false
-  }
-  if (!formData.value?.client_name?.trim()) {
-    showToast('请选择客户单位')
-    return false
-  }
-  if (!formData.value?.address?.trim()) {
-    showToast('请输入客户地址')
-    return false
-  }
+
   return true
 }
 
 const handleSubmit = async () => {
-  if (!validateForm()) return
-
-  if (!formData.value.project_id || !formData.value.project_name) {
-    showToast('请填写项目编号和项目名称')
-    return
-  }
+  const isValid = await validateForm()
+  if (!isValid) return
 
   try {
     const submitData = {
-      project_id: formData.value.project_id,
-      project_name: formData.value.project_name,
+      project_id: formData.value.project_id || '',
+      project_name: formData.value.project_name || '',
       completion_date: formData.value.completion_date + 'T00:00:00',
       maintenance_end_date: formData.value.maintenance_end_date + 'T00:00:00',
       maintenance_period: formData.value.maintenance_period,
@@ -385,121 +407,124 @@ onUnmounted(() => {
     <van-loading v-if="loading" class="loading-overlay" />
 
     <div class="form-container">
-      <van-cell-group inset>
-        <van-field
-          v-model="formData.project_id"
-          name="project_id"
-          label="项目编号"
-          placeholder="请输入项目编号"
-          required
-          :rules="[{ required: true, message: '请输入项目编号' }]"
-        />
+      <van-form ref="formRef">
+        <van-cell-group inset>
+          <van-field
+            v-model="formData.project_id"
+            name="project_id"
+            label="项目编号"
+            placeholder="请输入项目编号"
+            required
+            :rules="requiredRule('项目编号')"
+          />
 
-        <van-field
-          v-model="formData.project_name"
-          name="project_name"
-          label="项目名称"
-          placeholder="请输入项目名称"
-          required
-          :rules="[{ required: true, message: '请输入项目名称' }]"
-        />
+          <van-field
+            v-model="formData.project_name"
+            name="project_name"
+            label="项目名称"
+            placeholder="请输入项目名称"
+            required
+            :rules="requiredRule('项目名称')"
+          />
 
-        <van-field
-          v-model="formData.project_abbr"
-          name="project_abbr"
-          label="项目简称"
-          placeholder="请输入项目简称"
-        />
+          <van-field
+            v-model="formData.completion_date"
+            name="completion_date"
+            is-link
+            readonly
+            label="开始日期"
+            placeholder="请选择开始日期"
+            required
+            @click="showStartDatePicker = true"
+          />
 
-        <van-field
-          v-model="formData.completion_date"
-          name="completion_date"
-          is-link
-          readonly
-          label="开始日期"
-          placeholder="请选择开始日期"
-          required
-          @click="showStartDatePicker = true"
-        />
+          <van-field
+            v-model="formData.maintenance_end_date"
+            name="maintenance_end_date"
+            is-link
+            readonly
+            label="结束日期"
+            placeholder="请选择结束日期"
+            required
+            @click="showEndDatePicker = true"
+          />
 
-        <van-field
-          v-model="formData.maintenance_end_date"
-          name="maintenance_end_date"
-          is-link
-          readonly
-          label="结束日期"
-          placeholder="请选择结束日期"
-          required
-          @click="showEndDatePicker = true"
-        />
+          <van-field
+            v-model="formData.project_abbr"
+            name="project_abbr"
+            label="项目简称"
+            placeholder="请输入项目简称"
+          />
 
-        <van-field
-          v-model="formData.maintenance_period"
-          name="maintenance_period"
-          is-link
-          readonly
-          label="维保频率"
-          placeholder="请选择维保频率"
-          required
-          @click="showPeriodPicker = true"
-        />
+          <van-field
+            v-model="formData.maintenance_period"
+            name="maintenance_period"
+            is-link
+            readonly
+            label="维保频率"
+            placeholder="请选择维保频率"
+            required
+            @click="showPeriodPicker = true"
+          />
 
-        <van-field
-          v-model="formData.client_name"
-          name="client_name"
-          is-link
-          readonly
-          label="客户单位"
-          placeholder="请选择客户单位"
-          required
-          @click="showClientPicker = true"
-        />
+          <van-field
+            v-model="formData.client_name"
+            name="client_name"
+            is-link
+            readonly
+            label="客户单位"
+            placeholder="请选择客户单位"
+            required
+            @click="showClientPicker = true"
+          />
 
-        <van-field
-          v-model="formData.address"
-          name="address"
-          label="客户地址"
-          placeholder="请输入客户地址"
-          required
-        />
+          <van-field
+            v-model="formData.address"
+            name="address"
+            label="客户地址"
+            placeholder="请输入客户地址"
+            required
+            :rules="requiredRule('客户地址')"
+          />
 
-        <van-field
-          v-model="formData.project_manager"
-          name="project_manager"
-          label="运维人员"
-          placeholder="请输入运维人员"
-        />
+          <van-field
+            v-model="formData.project_manager"
+            name="project_manager"
+            label="运维人员"
+            placeholder="请输入运维人员"
+          />
 
-        <van-field
-          v-model="formData.client_contact"
-          name="client_contact"
-          is-link
-          readonly
-          label="客户联系人"
-          placeholder="请选择或输入客户联系人"
-          @click="openContactPicker"
-        />
+          <van-field
+            v-model="formData.client_contact"
+            name="client_contact"
+            is-link
+            readonly
+            label="客户联系人"
+            placeholder="请选择或输入客户联系人"
+            @click="openContactPicker"
+          />
 
-        <van-field
-          v-model="formData.client_contact_position"
-          name="client_contact_position"
-          label="联系人职位"
-          placeholder="请输入联系人职位"
-        />
+          <van-field
+            v-model="formData.client_contact_position"
+            name="client_contact_position"
+            label="联系人职位"
+            placeholder="请输入联系人职位"
+          />
 
-        <van-field
-          v-model="formData.client_contact_info"
-          name="client_contact_info"
-          label="联系方式"
-          placeholder="请输入联系方式"
-        />
-      </van-cell-group>
+          <van-field
+            v-model="formData.client_contact_info"
+            name="client_contact_info"
+            label="联系方式"
+            placeholder="请输入联系方式"
+          />
+        </van-cell-group>
 
-      <div class="submit-btn">
-        <van-button type="primary" block @click="handleSubmit">
-          {{ isEdit ? '保存修改' : '提交' }}
-        </van-button>
-      </div>
+        <div class="submit-btn">
+          <van-button type="primary" block @click="handleSubmit">
+            {{ isEdit ? '保存修改' : '提交' }}
+          </van-button>
+        </div>
+      </van-form>
     </div>
 
     <van-popup v-model:show="showClientPicker" position="bottom" round :style="{ height: '60%' }">

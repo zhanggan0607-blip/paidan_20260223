@@ -3,11 +3,11 @@ import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   showSuccessToast,
-  showFailToast,
   showConfirmDialog,
   showLoadingToast,
   closeToast,
 } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { periodicInspectionService } from '../services'
 import { useNavigation } from '../composables'
 
@@ -134,7 +134,7 @@ const handleConfirm = async () => {
 
   const isEmpty = isCanvasEmpty()
   if (isEmpty) {
-    showFailToast('请先签名')
+    forceShowFailToast('请先签名')
     return
   }
 
@@ -156,11 +156,11 @@ const handleConfirm = async () => {
         showSuccessToast('签名保存成功')
         router.replace(from || '/periodic-inspection')
       } else {
-        showFailToast('签名保存失败')
+        forceShowFailToast('签名保存失败')
       }
     } catch (error) {
       console.error('Failed to save signature:', error)
-      showFailToast('签名保存失败')
+      forceShowFailToast('签名保存失败')
     } finally {
       closeToast()
     }

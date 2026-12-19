@@ -4,17 +4,19 @@ import {
   showLoadingToast,
   closeToast,
   showSuccessToast,
-  showFailToast,
   showConfirmDialog,
 } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { repairToolsService, projectInfoService } from '../services'
 import { formatDate } from '@sstcp/shared'
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables'
 import type { RepairToolsUsage, RepairToolsStock, ProjectInfo } from '../types/api'
 
 const { goBack } = useNavigation()
+const { formRef, validateRequired } = useFormValidation()
 const loading = ref(false)
 const issueList = ref<RepairToolsUsage[]>([])
 const toolStockList = ref<RepairToolsStock[]>([])
@@ -93,18 +95,23 @@ const fetchProjectList = async () => {
  * 提交领用
  */
 const handleSubmitIssue = async () => {
-  if (!selectedTool.value) {
-    showFailToast('请选择工具')
-    return
-  }
-  if (!issueForm.value.projectId) {
-    showFailToast('请选择项目')
-    return
-  }
-  if (issueForm.value.quantity <= 0) {
-    showFailToast('请选择领用数量')
-    return
-  }
+  const valid = validateRequired([
+    { key: 'selectedTool', label: '工具', value: () => selectedTool.value, message: '请选择工具' },
+    {
+      key: 'projectId',
+      label: '项目',
+      value: () => issueForm.value.projectId,
+      message: '请选择项目',
+    },
+    {
+      key: 'quantity',
+      label: '领用数量',
+      value: () => issueForm.value.quantity,
+      message: '请输入领用数量',
+    },
+  ])
+  if (!valid) return
+  if (!selectedTool.value) return
 
   try {
     await showConfirmDialog({
@@ -119,10 +126,11 @@ const handleSubmitIssue = async () => {
   showLoadingToast({ message: '提交中...', forbidClick: true })
 
   try {
+    const tool = selectedTool.value
     const response = await repairToolsService.issue({
-      tool_id: selectedTool.value.tool_id || String(selectedTool.value.id),
-      tool_name: selectedTool.value.tool_name,
-      specification: selectedTool.value.specification || null,
+      tool_id: tool.tool_id || String(tool.id),
+      tool_name: tool.tool_name,
+      specification: tool.specification || null,
       quantity: issueForm.value.quantity,
       user_name: userStore.currentUser?.name,
       project_id: issueForm.value.projectId || null,
@@ -143,11 +151,11 @@ const handleSubmitIssue = async () => {
       fetchIssueList()
       fetchToolStockList()
     } else {
-      showFailToast(response.message || '领用失败')
+      forceShowFailToast(response.message || '领用失败')
     }
   } catch (error) {
     console.error('Failed to submit:', error)
-    showFailToast('领用失败，请重试')
+    forceShowFailToast('领用失败，请重试')
   } finally {
     loading.value = false
     closeToast()
@@ -238,96 +246,101 @@ onMounted(() => {
         </div>
 
         <div class="popup-body">
-          <van-cell-group inset>
-            <van-field name="选择工具" label="选择工具" placeholder="请选择工具" required>
-              <template #input>
-                <select
-                  v-model="selectedToolId"
-                  class="tool-select"
-                  @change="issueForm.quantity = 1"
-                >
-                  <option :value="null">请选择工具</option>
-                  <option v-for="item in filteredToolList" :key="item.id" :value="item.id">
-                    {{ item.tool_name }} {{ item.specification ? `(${item.specification})` : '' }} -
-                    库存: {{ item.stock }}
-                  </option>
-                </select>
-              </template>
-            </van-field>
-            <van-field
-              name="工具名称"
-              :model-value="selectedTool?.tool_name || ''"
-              label="工具名称"
-              placeholder="请选择工具"
-              readonly
-            />
-            <van-field
-              name="工具编号"
-              :model-value="selectedTool?.tool_id || ''"
-              label="工具编号"
-              readonly
-            />
-            <van-field
-              name="规格型号"
-              :model-value="selectedTool?.specification || ''"
-              label="规格型号"
-              readonly
-            />
-            <van-field
-              name="库存数量"
-              :model-value="selectedTool?.stock || 0"
-              label="库存数量"
-              readonly
-            />
-            <van-field name="领用数量" label="领用数量" required>
-              <template #input>
-                <van-stepper
-                  v-model="issueForm.quantity"
-                  :min="1"
-                  :max="maxQuantity"
-                  theme="round"
-                  button-size="22"
-                />
-              </template>
-            </van-field>
-            <van-field
-              v-model="issueForm.projectName"
-              name="project_name"
-              label="所属项目"
-              placeholder="请选择项目"
-              required
-            >
-              <template #input>
-                <select
-                  v-model="issueForm.projectId"
-                  class="project-select"
-                  @change="
-                    () => {
-                      const project = projectList.find((p) => p.project_id === issueForm.projectId)
-                      issueForm.projectName = project ? project.project_name : ''
-                    }
-                  "
-                >
-                  <option value="">请选择项目</option>
-                  <option
-                    v-for="project in projectList"
-                    :key="project.project_id"
-                    :value="project.project_id"
+          <van-form ref="formRef">
+            <van-cell-group inset>
+              <van-field name="选择工具" label="选择工具" placeholder="请选择工具" required>
+                <template #input>
+                  <select
+                    v-model="selectedToolId"
+                    class="tool-select"
+                    @change="issueForm.quantity = 1"
                   >
-                    {{ project.project_name }}
-                  </option>
-                </select>
-              </template>
-            </van-field>
-            <van-field
-              v-model="issueForm.remark"
-              name="remark"
-              label="备注"
-              placeholder="请输入备注"
-              type="textarea"
-              rows="2"
-            />
-          </van-cell-group>
+                    <option :value="null">请选择工具</option>
+                    <option v-for="item in filteredToolList" :key="item.id" :value="item.id">
+                      {{ item.tool_name }}
+                      {{ item.specification ? `(${item.specification})` : '' }} - 库存:
+                      {{ item.stock }}
+                    </option>
+                  </select>
+                </template>
+              </van-field>
+              <van-field
+                name="工具名称"
+                :model-value="selectedTool?.tool_name || ''"
+                label="工具名称"
+                placeholder="请选择工具"
+                readonly
+              />
+              <van-field
+                name="工具编号"
+                :model-value="selectedTool?.tool_id || ''"
+                label="工具编号"
+                readonly
+              />
+              <van-field
+                name="规格型号"
+                :model-value="selectedTool?.specification || ''"
+                label="规格型号"
+                readonly
+              />
+              <van-field
+                name="库存数量"
+                :model-value="selectedTool?.stock || 0"
+                label="库存数量"
+                readonly
+              />
+              <van-field name="领用数量" label="领用数量" required>
+                <template #input>
+                  <van-stepper
+                    v-model="issueForm.quantity"
+                    :min="1"
+                    :max="maxQuantity"
+                    theme="round"
+                    button-size="22"
+                  />
+                </template>
+              </van-field>
+              <van-field
+                v-model="issueForm.projectName"
+                name="project_name"
+                label="所属项目"
+                placeholder="请选择项目"
+                required
+              >
+                <template #input>
+                  <select
+                    v-model="issueForm.projectId"
+                    class="project-select"
+                    @change="
+                      () => {
+                        const project = projectList.find(
+                          (p) => p.project_id === issueForm.projectId
+                        )
+                        issueForm.projectName = project ? project.project_name : ''
+                      }
+                    "
+                  >
+                    <option value="">请选择项目</option>
+                    <option
+                      v-for="project in projectList"
+                      :key="project.project_id"
+                      :value="project.project_id"
+                    >
+                      {{ project.project_name }}
+                    </option>
+                  </select>
+                </template>
+              </van-field>
+              <van-field
+                v-model="issueForm.remark"
+                name="remark"
+                label="备注"
+                placeholder="请输入备注"
+                type="textarea"
+                rows="2"
+              />
+            </van-cell-group>
+          </van-form>
         </div>
 
         <div class="popup-footer">

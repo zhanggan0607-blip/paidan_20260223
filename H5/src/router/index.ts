@@ -13,6 +13,12 @@ import { useDingtalkAuth } from '../composables/useDingtalkAuth'
 
 const routes = [
   {
+    path: '/test-validation',
+    name: 'TestValidation',
+    component: () => import('../views/TestValidationPage.vue'),
+    meta: { title: '表单验证测试' },
+  },
+  {
     path: '/login',
     name: 'Login',
     component: () => import('../views/LoginPage.vue'),

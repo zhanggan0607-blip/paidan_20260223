@@ -2,7 +2,8 @@
  * 剪贴板工具函数
  * 统一管理复制相关功能
  */
-import { showSuccessToast, showFailToast } from 'vant'
+import { showSuccessToast } from 'vant'
+import { forceShowFailToast } from './forceShowToast'
 
 /**
  * 使用传统方式复制文本（备用方案）
@@ -51,7 +52,7 @@ export const copyToClipboard = async (
       if (success) {
         showSuccessToast(successMessage)
       } else {
-        showFailToast(failMessage)
+        forceShowFailToast(failMessage)
       }
       return success
     }
@@ -60,7 +61,7 @@ export const copyToClipboard = async (
     if (success) {
       showSuccessToast(successMessage)
     } else {
-      showFailToast(failMessage)
+      forceShowFailToast(failMessage)
     }
     return success
   }

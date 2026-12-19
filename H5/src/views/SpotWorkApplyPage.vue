@@ -6,9 +6,9 @@ import {
   showLoadingToast,
   closeToast,
   showSuccessToast,
-  showFailToast,
   showConfirmDialog,
 } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { spotWorkService, projectInfoService, uploadService } from '../services'
 import {
   formatDate,
@@ -23,6 +23,7 @@ import {
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables'
 import { copyOrderId } from '../utils/clipboard'
 import { getUploadUrl } from '../utils/uploadUrl'
 import { apiCache, CACHE_KEYS, CACHE_TTL } from '../utils/apiCache'
@@ -31,6 +32,7 @@ import type { ProjectInfo } from '../types/api'
 const router = useRouter()
 const route = useRoute()
 const { goBack } = useNavigation()
+const { formRef, requiredRule, requiredSelectRule, validateRequired, validateForm, showValidationToast } = useFormValidation()
 
 const activeTab = ref(0)
 const loading = ref(false)
@@ -323,11 +325,11 @@ const clearFormStorage = () => {
 
 const handleWorkerEntry = () => {
   if (!applyFormData.value.projectId) {
-    showFailToast('请先选择项目')
+    showValidationToast('请先选择项目')
     return
   }
   if (!applyFormData.value.projectName) {
-    showFailToast('请先选择项目')
+    showValidationToast('请先选择项目')
     return
   }
   saveFormToStorage()
@@ -347,32 +349,60 @@ const handleWorkerEntry = () => {
  * 提交申报用工表单
  */
 const handleSubmit = async () => {
-  if (!applyFormData.value.projectName) {
-    showFailToast('请选择项目名称')
+  console.log('[SpotWorkApply] ===== 提交工单开始 =====')
+
+  if (applyFormData.value.projectId && workerCount.value <= 0) {
+    console.log('[SpotWorkApply] workerCount为0，重新获取施工人员数量...')
+    await fetchWorkerCount()
+  }
+
+  console.log('[SpotWorkApply] 表单数据:', {
+    projectId: applyFormData.value.projectId || '空',
+    projectName: applyFormData.value.projectName || '空',
+    workDateStart: applyFormData.value.workDateStart || '空',
+    workDateEnd: applyFormData.value.workDateEnd || '空',
+    workContent: applyFormData.value.workContent || '空',
+    workerCount: workerCount.value,
+    photosCount: currentPhotos.value.length,
+    hasSignature: !!signature.value,
+    clientContact: applyFormData.value.clientContact || '空',
+    clientContactInfo: applyFormData.value.clientContactInfo || '空',
+    remark: applyFormData.value.remark || '空',
+  })
+
+  const pickerValid = validateRequired([
+    { key: 'projectName', label: '项目名称', value: () => applyFormData.value.projectName, message: '请选择项目名称' },
+    { key: 'workDateStart', label: '计划开始日期', value: () => applyFormData.value.workDateStart, message: '请选择计划开始日期' },
+    { key: 'workDateEnd', label: '计划结束日期', value: () => applyFormData.value.workDateEnd, message: '请选择计划结束日期' },
+    { key: 'workContent', label: '工作内容', value: () => applyFormData.value.workContent, message: '请填写工作内容' },
+    { key: 'workerCount', label: '施工人员', value: () => workerCount.value, message: '请录入施工人员', blankCheck: true },
+    { key: 'photos', label: '现场照片', value: () => currentPhotos.value, message: '请上传现场照片' },
+    { key: 'signature', label: '班组签字', value: () => signature.value, message: '请完成班组签字' },
+  ])
+  if (!pickerValid) {
+    console.warn('[SpotWorkApply] 必填校验未通过，提交被阻止')
     return
   }
-  if (!applyFormData.value.workContent) {
-    showFailToast('请输入工作内容')
-    return
-  }
-  if (workerCount.value <= 0) {
-    showFailToast('请录入施工人员')
-    return
-  }
-  if (currentPhotos.value.length === 0) {
-    showFailToast('请上传现场照片')
-    return
-  }
-  if (!signature.value) {
-    showFailToast('请完成班组签字')
-    return
+
+  console.log('[SpotWorkApply] 必填校验通过，执行表单校验')
+
+  if (formRef.value) {
+    try {
+      formRef.value.resetValidation()
+      await formRef.value.validate()
+      console.log('[SpotWorkApply] 表单校验通过')
+    } catch (validationErrors) {
+      console.warn('[SpotWorkApply] 表单校验失败:', JSON.stringify(validationErrors))
+    }
+  } else {
+    console.warn('[SpotWorkApply] formRef 为空，跳过表单校验')
   }
 
   submitLoading.value = true
   showLoadingToast({ message: '提交中...', forbidClick: true })
 
   try {
-    const response = await spotWorkService.quickFill({
+    const requestData = {
       project_id: applyFormData.value.projectId,
       project_name: applyFormData.value.projectName,
       plan_start_date: applyFormData.value.workDateStart,
@@ -384,9 +414,24 @@ const handleSubmit = async () => {
       client_contact_info: applyFormData.value.clientContactInfo,
       photos: currentPhotos.value,
       signature: signature.value,
+    }
+    console.log('[SpotWorkApply] 发送 quick-fill 请求:', {
+      project_id: requestData.project_id,
+      project_name: requestData.project_name,
+      plan_start_date: requestData.plan_start_date,
+      plan_end_date: requestData.plan_end_date,
+      work_content: requestData.work_content ? '已填写' : '空',
+      worker_count: requestData.worker_count,
+      photos_count: requestData.photos?.length ?? 0,
+      has_signature: !!requestData.signature,
     })
+
+    const response = await spotWorkService.quickFill(requestData)
+    console.log('[SpotWorkApply] quick-fill 响应:', { code: response.code, message: response.message, data: response.data })
+
     if (response.code === 200) {
       generatedWorkId.value = response.data?.work_id || ''
+      console.log('[SpotWorkApply] 提交成功，工单号:', generatedWorkId.value)
       showSuccessToast({
         message: `提交成功\n工单号：${generatedWorkId.value}`,
         duration: 3000,
@@ -411,14 +456,16 @@ const handleSubmit = async () => {
 
       goBack()
     } else {
-      showFailToast(response.message || '提交失败')
+      console.warn('[SpotWorkApply] 提交返回非200:', response.code, response.message)
+      forceShowFailToast(response.message || '提交失败')
     }
   } catch (error) {
-    console.error('Failed to submit:', error)
-    showFailToast('提交失败，请重试')
+    console.error('[SpotWorkApply] 提交异常:', error)
+    forceShowFailToast('提交失败，请重试')
   } finally {
     submitLoading.value = false
     closeToast()
+    console.log('[SpotWorkApply] ===== 提交工单结束 =====')
   }
 }
 
@@ -519,7 +566,7 @@ const handlePhotoCapture = () => {
 
     const remaining = 9 - currentPhotos.value.length
     if (remaining <= 0) {
-      showFailToast('已达到最大上传数量')
+      forceShowFailToast('已达到最大上传数量')
       return
     }
     const files = Array.from(allFiles).slice(0, remaining)
@@ -583,7 +630,7 @@ const handlePhotoCapture = () => {
           `成功上传${uploadedCount}张图片${failedCount > 0 ? `，${failedCount}张失败` : ''}`
         )
       } else {
-        showFailToast('上传失败')
+        forceShowFailToast('上传失败')
       }
     } else {
       const processedFiles: File[] = []
@@ -614,7 +661,7 @@ const handlePhotoCapture = () => {
 
       if (processedFiles.length === 0) {
         closeToast()
-        showFailToast('图片处理失败')
+        forceShowFailToast('图片处理失败')
         return
       }
 
@@ -647,12 +694,12 @@ const handlePhotoCapture = () => {
             `成功上传${uploadedCount}张图片${failedCount > 0 ? `，${failedCount}张失败` : ''}`
           )
         } else {
-          showFailToast('上传失败')
+          forceShowFailToast('上传失败')
         }
       } catch (error) {
         console.error('Batch upload failed:', error)
         closeToast()
-        showFailToast('上传失败')
+        forceShowFailToast('上传失败')
       }
     }
   }
@@ -684,7 +731,7 @@ const handleRemovePhoto = async (index: number) => {
  */
 const handlePhotoSave = () => {
   if (currentPhotos.value.length === 0) {
-    showFailToast('请至少上传一张现场照片')
+    showValidationToast('请至少上传一张现场照片')
     return
   }
   showPhotoPopup.value = false
@@ -746,9 +793,9 @@ onMounted(() => {
   }
 })
 
-onActivated(() => {
+onActivated(async () => {
   restoreFormFromStorage()
-  fetchWorkerCount()
+  await fetchWorkerCount()
   loadSignature()
 })
 </script>
@@ -767,6 +814,7 @@ onActivated(() => {
     <van-tabs v-model:active="activeTab" sticky :color="currentTabColor" @change="() => fetchWorkList(true)">
       <van-tab v-for="tab in tabs" :key="tab.key" :title="tab.title">
         <template v-if="tab.key === '申报用工'">
+          <van-form ref="formRef">
           <van-cell-group inset title="基本信息" class="form-group">
             <van-cell
               :title="selectedProjectName || '选择项目'"
@@ -818,6 +866,7 @@ onActivated(() => {
               maxlength="800"
               show-word-limit
               required
+              :rules="requiredRule('工作内容')"
             />
             <van-cell is-link required @click="handleWorkerEntry">
               <template #title>
@@ -853,6 +902,8 @@ onActivated(() => {
               rows="2"
             />
           </van-cell-group>
+
+          </van-form>
 
           <div class="submit-btn">
             <van-button type="primary" block :loading="submitLoading" @click="handleSubmit">

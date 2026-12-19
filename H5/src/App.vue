@@ -5,7 +5,8 @@ import { useRouter } from 'vue-router'
 import { useUserStore } from './stores/userStore'
 import { dingtalkService } from './services/dingtalk'
 import { onlineUserService } from './services/onlineUser'
-import { showLoadingToast, closeToast, showSuccessToast, showFailToast } from 'vant'
+import { showLoadingToast, closeToast, showSuccessToast } from 'vant'
+import { forceShowFailToast } from './utils/forceShowToast'
 import { useHeartbeatControl } from './composables/useHeartbeatControl'
 import { useDingtalkAuth } from './composables/useDingtalkAuth'
 
@@ -66,9 +67,17 @@ onMounted(async () => {
       duration: 0,
     })
 
+    const dingtalkLoginTimeout = setTimeout(() => {
+      closeToast()
+      forceShowFailToast('钉钉登录超时，请刷新重试')
+      setTimeout(() => router.replace('/login'), 1500)
+    }, 30000)
+
     try {
       const authCode = await dingtalkService.getAuthCode()
       const response = await dingtalkService.login(authCode)
+
+      clearTimeout(dingtalkLoginTimeout)
 
       if (response.code === 200 && response.data) {
         userStore.setToken(response.data.access_token)
@@ -82,16 +91,17 @@ onMounted(async () => {
         router.replace('/')
       } else {
         closeToast()
-        showFailToast(response.message || '钉钉登录失败')
+        forceShowFailToast(response.message || '钉钉登录失败')
         setTimeout(() => router.replace('/login'), 1500)
       }
     } catch (error: any) {
+      clearTimeout(dingtalkLoginTimeout)
       console.error('钉钉免登失败:', error)
       closeToast()
       if (error?.status === 403) {
-        showFailToast('您未在系统中注册，请联系管理员')
+        forceShowFailToast('您未在系统中注册，请联系管理员')
       } else {
-        showFailToast(error.message || '钉钉登录失败，请刷新重试')
+        forceShowFailToast(error.message || '钉钉登录失败，请刷新重试')
         setTimeout(() => router.replace('/login'), 1500)
       }
     }

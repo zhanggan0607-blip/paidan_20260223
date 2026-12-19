@@ -56,23 +56,23 @@ export default defineConfig({
   base: '/h5/',
   server: {
     host: true,
-    port: 5180,
+    port: 5175,
     strictPort: true,
     hmr: {
       host: localIP,
-      port: 5180,
+      port: 5175,
       protocol: 'ws',
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:8001',
+        target: 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
         timeout: 30000,
         proxyTimeout: 30000,
       },
       '/uploads': {
-        target: 'http://localhost:8001',
+        target: 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
         timeout: 60000,

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue'
-import { showLoadingToast, closeToast, showSuccessToast, showFailToast } from 'vant'
+import { showLoadingToast, closeToast, showSuccessToast } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { repairToolsService } from '../services'
 import { formatDate } from '@sstcp/shared'
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables'
+const { formRef, validateRequired } = useFormValidation()
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import type { RepairToolsStock } from '../types/api'
@@ -18,9 +21,9 @@ const filterCategory = ref('')
 /**
  * 判断是否可以新增入库（管理员或部门经理）
  */
-const canInbound = computed(() => {
+const canInbound = () => {
   return userStore.isManager || userStore.isDepartmentManager
-})
+}
 
 const existingToolNames = computed(() => {
   const names = new Set<string>()
@@ -131,10 +134,15 @@ const handleAdd = () => {
  * 提交新增
  */
 const handleSubmitAdd = async () => {
-  if (!addForm.value.tool_name || !addForm.value.category || !addForm.value.unit) {
-    showFailToast('请填写必填项')
+  if (
+    !validateRequired([
+      { key: 'tool_name', label: '工具名称', value: () => addForm.value.tool_name },
+      { key: 'category', label: '工具分类', value: () => addForm.value.category },
+      { key: 'unit', label: '单位', value: () => addForm.value.unit },
+      { key: 'stock', label: '库存数量', value: () => addForm.value.stock },
+    ])
+  )
     return
-  }
 
   loading.value = true
   showLoadingToast({ message: '提交中...', forbidClick: true })
@@ -147,11 +155,11 @@ const handleSubmitAdd = async () => {
       showAddPopup.value = false
       fetchStockList()
     } else {
-      showFailToast(response.message || '操作失败')
+      forceShowFailToast(response.message || '操作失败')
     }
   } catch (error) {
     console.error('Failed to submit:', error)
-    showFailToast('操作失败，请重试')
+    forceShowFailToast('操作失败，请重试')
   } finally {
     loading.value = false
     closeToast()
@@ -212,7 +220,7 @@ onMounted(() => {
           </select>
         </template>
       </van-field>
-      <van-button v-if="canInbound" type="primary" size="small" @click="handleAdd">
+      <van-button v-if="canInbound()" type="primary" size="small" @click="handleAdd">
         新增入库
       </van-button>
     </div>
@@ -267,88 +275,90 @@ onMounted(() => {
           <span class="popup-title">新增工具入库</span>
           <van-icon name="cross" @click="showAddPopup = false" />
         </div>
-        <van-cell-group inset>
-          <van-field
-            v-model="addForm.tool_name"
-            name="tool_name"
-            label="工具名称"
-            placeholder="请输入或选择工具名称"
-            required
-          >
-            <template #input>
-              <input
-                v-model="addForm.tool_name"
-                list="toolNames"
-                placeholder="请输入或选择工具名称"
-                class="datalist-input"
-              />
-              <datalist id="toolNames">
-                <option v-for="name in existingToolNames" :key="name" :value="name" />
-              </datalist>
-            </template>
-          </van-field>
-          <van-field
-            v-model="addForm.category"
-            name="category"
-            label="工具分类"
-            placeholder="请选择分类"
-            required
-          >
-            <template #input>
-              <select
-                id="category"
-                v-model="addForm.category"
-                name="category"
-                class="category-select"
-              >
-                <option value="">请选择分类</option>
-                <option v-for="cat in categoryList" :key="cat" :value="cat">{{ cat }}</option>
-              </select>
-            </template>
-          </van-field>
-          <van-field
-            v-model="addForm.specification"
-            name="specification"
-            label="规格型号"
-            placeholder="请输入规格型号"
-          />
-          <van-field
-            v-model="addForm.unit"
-            name="unit"
-            label="单位"
-            placeholder="如：个、把、台"
-            required
-          />
-          <van-field
-            v-model="addForm.stock"
-            name="stock"
-            type="number"
-            label="库存数量"
-            placeholder="请输入数量"
-            required
-          />
-          <van-field
-            v-model="addForm.min_stock"
-            name="min_stock"
-            type="number"
-            label="最低库存"
-            placeholder="预警阈值"
-          />
-          <van-field
-            v-model="addForm.location"
-            name="location"
-            label="存放位置"
-            placeholder="如：A区1号柜"
-          />
-          <van-field
-            v-model="addForm.remark"
-            name="remark"
-            label="备注"
-            placeholder="请输入备注"
-            type="textarea"
-            rows="2"
-          />
-        </van-cell-group>
+        <van-form ref="formRef">
+          <van-cell-group inset>
+            <van-field
+              v-model="addForm.tool_name"
+              name="tool_name"
+              label="工具名称"
+              placeholder="请输入或选择工具名称"
+              required
+            >
+              <template #input>
+                <input
+                  v-model="addForm.tool_name"
+                  list="toolNames"
+                  placeholder="请输入或选择工具名称"
+                  class="datalist-input"
+                />
+                <datalist id="toolNames">
+                  <option v-for="name in existingToolNames" :key="name" :value="name" />
+                </datalist>
+              </template>
+            </van-field>
+            <van-field
+              v-model="addForm.category"
+              name="category"
+              label="工具分类"
+              placeholder="请选择分类"
+              required
+            >
+              <template #input>
+                <select
+                  id="category"
+                  v-model="addForm.category"
+                  name="category"
+                  class="category-select"
+                >
+                  <option value="">请选择分类</option>
+                  <option v-for="cat in categoryList" :key="cat" :value="cat">{{ cat }}</option>
+                </select>
+              </template>
+            </van-field>
+            <van-field
+              v-model="addForm.specification"
+              name="specification"
+              label="规格型号"
+              placeholder="请输入规格型号"
+            />
+            <van-field
+              v-model="addForm.unit"
+              name="unit"
+              label="单位"
+              placeholder="如：个、把、台"
+              required
+            />
+            <van-field
+              v-model="addForm.stock"
+              name="stock"
+              type="number"
+              label="库存数量"
+              placeholder="请输入数量"
+              required
+            />
+            <van-field
+              v-model="addForm.min_stock"
+              name="min_stock"
+              type="number"
+              label="最低库存"
+              placeholder="预警阈值"
+            />
+            <van-field
+              v-model="addForm.location"
+              name="location"
+              label="存放位置"
+              placeholder="如：A区1号柜"
+            />
+            <van-field
+              v-model="addForm.remark"
+              name="remark"
+              label="备注"
+              placeholder="请输入备注"
+              type="textarea"
+              rows="2"
+            />
+          </van-cell-group>
+        </van-form>
         <div class="popup-footer">
           <van-button type="primary" block :loading="loading" @click="handleSubmitAdd">
             确认

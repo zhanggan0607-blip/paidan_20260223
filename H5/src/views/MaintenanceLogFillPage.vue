@@ -4,16 +4,17 @@ import {
   showLoadingToast,
   closeToast,
   showSuccessToast,
-  showFailToast,
   showConfirmDialog,
   showNotify,
 } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { maintenanceLogService, projectInfoService, uploadService } from '../services'
 import type { ProjectInfo } from '../types/api'
 import { formatDate, processPhoto, getCurrentLocation } from '@sstcp/shared'
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables/useFormValidation'
 import { getUploadUrl } from '../utils/uploadUrl'
 
 interface LogImage {
@@ -24,6 +25,7 @@ interface LogImage {
 }
 
 const { goBack } = useNavigation()
+const { formRef, requiredRule, validateRequired, validateForm } = useFormValidation()
 
 const formData = ref({
   projectId: '',
@@ -153,7 +155,7 @@ const handleDateConfirm = ({ selectedValues }: { selectedValues: string[] }) => 
  */
 const handleTakePhoto = async () => {
   if (images.value.length >= 9) {
-    showFailToast('最多上传9张图片')
+    forceShowFailToast('最多上传9张图片')
     return
   }
 
@@ -194,7 +196,7 @@ const handleTakePhoto = async () => {
 
     const remaining = 9 - images.value.length
     if (remaining <= 0) {
-      showFailToast('已达到最大上传数量')
+      forceShowFailToast('已达到最大上传数量')
       return
     }
     const files = Array.from(allFiles).slice(0, remaining)
@@ -284,7 +286,7 @@ const handleTakePhoto = async () => {
         `成功添加${uploadedCount}张图片${failedCount > 0 ? `，${failedCount}张失败` : ''}`
       )
     } else {
-      showFailToast('处理图片失败')
+      forceShowFailToast('处理图片失败')
     }
   }
 
@@ -464,10 +466,8 @@ const batchUploadImages = async (imageList: LogImage[]): Promise<string[]> => {
  * 提交表单
  */
 const handleSubmit = async () => {
-  if (!formData.value.workContent) {
-    showFailToast('请输入工作内容')
-    return
-  }
+  const formValid = await validateForm()
+  if (!formValid) return
 
   loading.value = true
   showLoadingToast({ message: '提交中...', forbidClick: true })
@@ -503,11 +503,11 @@ const handleSubmit = async () => {
         goBack()
       }, 500)
     } else {
-      showFailToast(response.message || '提交失败')
+      forceShowFailToast(response.message || '提交失败')
     }
   } catch (error) {
     console.error('Failed to submit:', error)
-    showFailToast('提交失败，请重试')
+    forceShowFailToast('提交失败，请重试')
   } finally {
     loading.value = false
     closeToast()
@@ -549,6 +549,7 @@ onMounted(async () => {
       </template>
     </van-nav-bar>
 
+    <van-form ref="formRef">
     <van-cell-group inset title="基本信息">
       <div class="two-column-form">
         <div class="form-row">
@@ -580,6 +581,7 @@ onMounted(async () => {
         maxlength="800"
         show-word-limit
         required
+        :rules="requiredRule('工作内容')"
       />
       <van-field
         v-model="formData.remark"
@@ -606,6 +608,8 @@ onMounted(async () => {
         <div class="image-tip">支持拍照或从相册选择，最多上传9张，可多选</div>
       </div>
     </van-cell-group>
+
+    </van-form>
 
     <div class="submit-btn">
       <van-button type="primary" block :loading="loading" @click="handleSubmit">

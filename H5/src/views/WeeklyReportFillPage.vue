@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { showLoadingToast, closeToast, showSuccessToast, showFailToast } from 'vant'
+import { showLoadingToast, closeToast, showSuccessToast } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { weeklyReportService } from '../services'
 import { formatDate } from '@sstcp/shared'
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables'
 
 const { goBack } = useNavigation()
+const { formRef, requiredRule, validateRequired, validateForm } = useFormValidation()
 
 const formData = ref({
   reportId: '',
@@ -64,17 +67,31 @@ const handleReportDateConfirm = ({ selectedValues }: { selectedValues: string[] 
  * 提交表单
  */
 const handleSubmit = async () => {
-  if (!formData.value.workSummary) {
-    showFailToast('请输入本周工作总结')
-    return
-  }
+  const pickerValid = validateRequired([
+    {
+      key: 'reportDate',
+      label: '填报日期',
+      value: () => formData.value.reportDate,
+      message: '请选择填报日期',
+    },
+    {
+      key: 'workSummary',
+      label: '本周工作总结',
+      value: () => formData.value.workSummary,
+      message: '请填写本周工作总结',
+    },
+  ])
+  if (!pickerValid) return
+
+  const formValid = await validateForm()
+  if (!formValid) return
 
   loading.value = true
   showLoadingToast({ message: '提交中...', forbidClick: true })
 
   try {
+    // 不传 report_id，由后端保存时实时生成唯一编号，避免预生成编号已被占用导致 409
     const response = await weeklyReportService.create({
-      report_id: formData.value.reportId,
       report_date: formData.value.reportDate,
       work_summary: formData.value.workSummary,
       next_week_plan: formData.value.nextWeekPlan,
@@ -86,11 +103,11 @@ const handleSubmit = async () => {
       showSuccessToast('提交成功')
       goBack()
     } else {
-      showFailToast(response.message || '提交失败')
+      forceShowFailToast(response.message || '提交失败')
     }
-  } catch (error) {
+  } catch (error: any) {
     console.error('Failed to submit:', error)
-    showFailToast('提交失败，请重试')
+    forceShowFailToast(error?.message || '提交失败，请重试')
   } finally {
     loading.value = false
     closeToast()
@@ -117,74 +134,79 @@ onMounted(() => {
       </template>
     </van-nav-bar>
 
-    <van-cell-group inset title="基本信息">
-      <van-field
-        v-model="formData.reportDate"
-        name="report_date"
-        label="填报日期"
-        placeholder="选择填报日期"
-        is-link
-        required
-        readonly
-        @click="showReportDatePicker = true"
-      />
-      <van-field
-        v-model="formData.reportId"
-        name="report_id"
-        label="周报编号"
-        placeholder="自动生成"
-        readonly
-        disabled
-      />
-    </van-cell-group>
+    <van-form ref="formRef">
+      <van-cell-group inset title="基本信息">
+        <van-field
+          v-model="formData.reportDate"
+          name="report_date"
+          label="填报日期"
+          placeholder="选择填报日期"
+          is-link
+          required
+          readonly
+          @click="showReportDatePicker = true"
+        />
+        <van-field
+          v-model="formData.reportId"
+          name="report_id"
+          label="周报编号"
+          placeholder="自动生成"
+          readonly
+          disabled
+        />
+      </van-cell-group>
 
-    <van-cell-group inset title="工作内容">
-      <van-field
-        v-model="formData.workSummary"
-        name="work_summary"
-        label="本周工作总结"
-        placeholder="请输入本周工作总结"
-        type="textarea"
-        rows="4"
-        maxlength="1000"
-        show-word-limit
-        required
-      />
-      <van-field
-        v-model="formData.nextWeekPlan"
-        name="next_week_plan"
-        label="下周工作计划"
-        placeholder="请输入下周工作计划"
-        type="textarea"
-        rows="3"
-        maxlength="1000"
-        show-word-limit
-      />
-      <van-field
-        v-model="formData.issues"
-        name="issues"
-        label="存在问题"
-        placeholder="请输入存在问题"
-        type="textarea"
-        rows="3"
-        maxlength="500"
-        show-word-limit
-      />
-      <van-field
-        v-model="formData.suggestions"
-        name="suggestions"
-        label="建议措施"
-        placeholder="请输入建议措施"
-        type="textarea"
-        rows="3"
-        maxlength="500"
-        show-word-limit
-      />
-    </van-cell-group>
+      <van-cell-group inset title="工作内容">
+        <van-field
+          v-model="formData.workSummary"
+          name="work_summary"
+          label="本周工作总结"
+          placeholder="请输入本周工作总结"
+          type="textarea"
+          rows="4"
+          maxlength="1000"
+          show-word-limit
+          required
+          :rules="requiredRule('本周工作总结')"
+        />
+        <van-field
+          v-model="formData.nextWeekPlan"
+          name="next_week_plan"
+          label="下周工作计划"
+          placeholder="请输入下周工作计划"
+          type="textarea"
+          rows="3"
+          maxlength="1000"
+          show-word-limit
+        />
+        <van-field
+          v-model="formData.issues"
+          name="issues"
+          label="存在问题"
+          placeholder="请输入存在问题"
+          type="textarea"
+          rows="3"
+          maxlength="500"
+          show-word-limit
+        />
+        <van-field
+          v-model="formData.suggestions"
+          name="suggestions"
+          label="建议措施"
+          placeholder="请输入建议措施"
+          type="textarea"
+          rows="3"
+          maxlength="500"
+          show-word-limit
+        />
+      </van-cell-group>
 
-    <div class="submit-btn">
-      <van-button type="primary" block :loading="loading" @click="handleSubmit"> 提交 </van-button>
-    </div>
+      <div class="submit-btn">
+        <van-button type="primary" block :loading="loading" @click="handleSubmit">
+          提交
+        </van-button>
+      </div>
+    </van-form>
 
     <van-popup v-model:show="showReportDatePicker" position="bottom" round>
       <van-date-picker

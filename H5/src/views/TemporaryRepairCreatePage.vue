@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { showLoadingToast, closeToast, showSuccessToast, showFailToast } from 'vant'
+import { showLoadingToast, closeToast, showSuccessToast } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { projectInfoService, temporaryRepairService, personnelService } from '../services'
 import { formatDate } from '@sstcp/shared'
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables'
 import { useUserStore } from '../stores/userStore'
 import { WORK_STATUS } from '../config/constants'
 const userStore = useUserStore()
+const { formRef, requiredRule, validateRequired, validateForm } = useFormValidation()
 import type { ProjectInfo } from '../types/api'
 
 const router = useRouter()
@@ -178,22 +181,17 @@ const handleDateRangeConfirm = (values: Date[]) => {
  * 提交临时维修单
  */
 const handleSubmit = async () => {
-  if (!formData.value?.projectId) {
-    showFailToast('请选择项目名称')
-    return
-  }
-  if (!formData.value?.projectName) {
-    showFailToast('请选择项目名称')
-    return
-  }
-  if (!formData.value?.maintenancePersonnel) {
-    showFailToast('请选择运维人员')
-    return
-  }
-  if (!formData.value?.remarks) {
-    showFailToast('请输入报修内容')
-    return
-  }
+  const pickerValid = validateRequired([
+    { key: 'projectId', label: '项目名称', value: () => formData.value?.projectId, message: '请选择项目名称' },
+    { key: 'maintenancePersonnel', label: '运维人员', value: () => formData.value?.maintenancePersonnel, message: '请选择运维人员' },
+    { key: 'remarks', label: '报修内容', value: () => formData.value?.remarks, message: '请填写报修内容' },
+    { key: 'planStartDate', label: '维修周期开始日期', value: () => formData.value?.planStartDate, message: '请选择维修周期开始日期' },
+    { key: 'planEndDate', label: '维修周期结束日期', value: () => formData.value?.planEndDate, message: '请选择维修周期结束日期' },
+  ])
+  if (!pickerValid) return
+
+  const formValid = await validateForm()
+  if (!formValid) return
 
   submitLoading.value = true
   showLoadingToast({ message: '提交中...', forbidClick: true })
@@ -240,13 +238,13 @@ const handleSubmit = async () => {
       router.replace('/temporary-repair')
     } else {
       closeToast()
-      showFailToast(response.message || '提交失败')
+      forceShowFailToast(response.message || '提交失败')
     }
   } catch (error: any) {
     console.error('Failed to submit:', error)
     closeToast()
     const errorMsg = error?.message || '提交失败，请重试'
-    showFailToast(errorMsg)
+    forceShowFailToast(errorMsg)
   } finally {
     submitLoading.value = false
   }
@@ -283,7 +281,7 @@ onMounted(() => {
   const user = userStore.currentUser
   if (!user) {
     console.warn('User data not found')
-    showFailToast('用户信息不存在，请重新登录')
+    forceShowFailToast('用户信息不存在，请重新登录')
     router.push('/login')
     return
   }
@@ -304,6 +302,7 @@ onMounted(() => {
       </template>
     </van-nav-bar>
 
+    <van-form ref="formRef">
     <van-cell-group inset title="基本信息" class="form-group">
       <van-cell
         :title="selectedProjectName || '选择项目'"
@@ -355,8 +354,10 @@ onMounted(() => {
         maxlength="500"
         show-word-limit
         required
+        :rules="requiredRule('报修内容')"
       />
     </van-cell-group>
+    </van-form>
 
     <div class="submit-btn">
       <van-button type="primary" block :loading="submitLoading" @click="handleSubmit">

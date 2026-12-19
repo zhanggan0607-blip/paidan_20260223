@@ -5,6 +5,9 @@ import { showToast, showLoadingToast, closeToast } from 'vant'
 import { request } from '../api/request'
 import { useUserStore } from '../stores/userStore'
 import { useHeartbeatControl } from '../composables/useHeartbeatControl'
+import { useFormValidation } from '../composables'
+
+const { formRef, requiredRule, validateForm } = useFormValidation()
 
 const userStore = useUserStore()
 const router = useRouter()
@@ -26,10 +29,9 @@ const validatePassword = (password: string): string | null => {
 }
 
 const handleChangePassword = async () => {
-  if (!formData.value.old_password) {
-    showToast('请输入旧密码')
-    return
-  }
+  const formValid = await validateForm()
+  if (!formValid) return
+
   const passwordError = validatePassword(formData.value.new_password)
   if (passwordError) {
     showToast(passwordError)
@@ -115,53 +117,47 @@ const handleChangePassword = async () => {
       </div>
     </div>
 
-    <form class="change-password-form" @submit.prevent="handleChangePassword">
+    <van-form ref="formRef" class="change-password-form">
       <div class="form-title">设置新密码</div>
 
       <div class="form-fields">
-        <div class="field-group">
-          <label for="oldPassword" class="field-label">旧密码</label>
-          <input
-            id="oldPassword"
-            v-model="formData.old_password"
-            type="password"
-            name="oldPassword"
-            class="field-input"
-            placeholder="请输入旧密码"
-            autocomplete="current-password"
-          />
-        </div>
-        <div class="field-group">
-          <label for="newPassword" class="field-label">新密码</label>
-          <input
-            id="newPassword"
-            v-model="formData.new_password"
-            type="password"
-            name="newPassword"
-            class="field-input"
-            placeholder="请输入新密码（至少6位）"
-            autocomplete="new-password"
-          />
-        </div>
-        <div class="field-group">
-          <label for="confirmPassword" class="field-label">确认新密码</label>
-          <input
-            id="confirmPassword"
-            v-model="confirmPassword"
-            type="password"
-            name="confirmPassword"
-            class="field-input"
-            placeholder="请再次输入新密码"
-            autocomplete="new-password"
-          />
-        </div>
+        <van-field
+          v-model="formData.old_password"
+          name="old_password"
+          label="旧密码"
+          type="password"
+          placeholder="请输入旧密码"
+          required
+          :rules="requiredRule('旧密码')"
+          autocomplete="current-password"
+        />
+        <van-field
+          v-model="formData.new_password"
+          name="new_password"
+          label="新密码"
+          type="password"
+          placeholder="请输入新密码（至少6位）"
+          required
+          :rules="requiredRule('新密码')"
+          autocomplete="new-password"
+        />
+        <van-field
+          v-model="confirmPassword"
+          name="confirmPassword"
+          label="确认新密码"
+          type="password"
+          placeholder="请再次输入新密码"
+          required
+          :rules="requiredRule('确认密码')"
+          autocomplete="new-password"
+        />
       </div>
 
-      <button type="submit" class="submit-btn" :disabled="loading">
+      <button type="button" class="submit-btn" :disabled="loading" @click="handleChangePassword">
         <span v-if="!loading">确认修改</span>
         <span v-else>修改中...</span>
       </button>
-    </form>
+    </van-form>
   </div>
 </template>
 
@@ -304,5 +300,56 @@ const handleChangePassword = async () => {
 .submit-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.change-password-form :deep(.van-cell) {
+  flex-direction: column;
+  padding: 0;
+  background: transparent;
+}
+
+.change-password-form :deep(.van-cell::after) {
+  display: none;
+}
+
+.change-password-form :deep(.van-field__label) {
+  width: auto;
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+
+.change-password-form :deep(.van-field__body) {
+  height: 44px;
+  padding: 0 14px;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.change-password-form :deep(.van-field__body:focus-within) {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-subtle);
+}
+
+.change-password-form :deep(.van-field__control) {
+  height: 44px;
+  font-size: 14px;
+  font-family: var(--font-sans);
+  color: var(--color-text-primary);
+}
+
+.change-password-form :deep(.van-field__control::placeholder) {
+  color: var(--color-text-placeholder);
+}
+
+.change-password-form :deep(.van-field__error-message) {
+  font-size: 12px;
+  padding-top: 4px;
 }
 </style>

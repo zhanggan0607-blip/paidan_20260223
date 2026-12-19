@@ -5,10 +5,10 @@ import {
   showLoadingToast,
   closeToast,
   showSuccessToast,
-  showFailToast,
   showConfirmDialog,
   showImagePreview,
 } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import {
   periodicInspectionService,
   maintenancePlanService,
@@ -21,13 +21,14 @@ import { WORK_STATUS } from '../config/constants'
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import OperationLogTimeline from '../components/OperationLogTimeline.vue'
-import { useNavigation } from '../composables'
+import { useNavigation, useFormValidation } from '../composables'
 import { copyOrderId } from '../utils/clipboard'
 import { getUploadUrl } from '../utils/uploadUrl'
 
 const router = useRouter()
 const route = useRoute()
 const { goBack } = useNavigation()
+const { formRef, validateRequired, validateForm, showValidationToast } = useFormValidation()
 
 interface WorkPlanDetail {
   id: number
@@ -212,7 +213,7 @@ const fetchDetail = async () => {
     } else {
       errorMessage.value = error?.message || '加载失败'
     }
-    showFailToast(errorMessage.value)
+    forceShowFailToast(errorMessage.value)
   } finally {
     loading.value = false
     closeToast()
@@ -387,7 +388,7 @@ const saveRecordToBackend = async (system: InspectionSystem) => {
     await periodicInspectionService.createRecord(recordData)
   } catch (error: any) {
     console.error('Failed to save record:', error)
-    showFailToast('巡检记录保存失败，请重试')
+    forceShowFailToast('巡检记录保存失败，请重试')
   }
 }
 
@@ -411,7 +412,7 @@ const handleInspection = async (system: InspectionSystem) => {
   }
 
   if (!isEditable.value) {
-    showFailToast('当前工单状态不可编辑')
+    showValidationToast('当前工单状态不可编辑')
     return
   }
 
@@ -479,7 +480,7 @@ const handlePhotoCaptureForItem = (system: InspectionSystem, markAsInspected: bo
 
       const remaining = 9 - system.photos.length
       if (remaining <= 0) {
-        showFailToast('已达到最大上传数量')
+        forceShowFailToast('已达到最大上传数量')
         return
       }
       const files = Array.from(allFiles).slice(0, remaining)
@@ -514,7 +515,7 @@ const handlePhotoCaptureForItem = (system: InspectionSystem, markAsInspected: bo
 
       if (processedFiles.length === 0) {
         closeToast()
-        showFailToast('图片处理失败')
+        forceShowFailToast('图片处理失败')
         return
       }
 
@@ -559,12 +560,12 @@ const handlePhotoCaptureForItem = (system: InspectionSystem, markAsInspected: bo
             `成功上传${uploadedCount}张图片${failedCount > 0 ? `，${failedCount}张失败` : ''}`
           )
         } else {
-          showFailToast('上传失败')
+          forceShowFailToast('上传失败')
         }
       } catch (error) {
         console.error('Batch upload failed:', error)
         closeToast()
-        showFailToast('上传失败')
+        forceShowFailToast('上传失败')
       }
     }
 
@@ -601,7 +602,7 @@ const tryCaptureOnIOSForItem = (system: InspectionSystem, markAsInspected: boole
 
     const remaining = 9 - system.photos.length
     if (remaining <= 0) {
-      showFailToast('已达到最大上传数量')
+      forceShowFailToast('已达到最大上传数量')
       return
     }
     const files = Array.from(allFiles).slice(0, remaining)
@@ -690,7 +691,7 @@ const tryCaptureOnIOSForItem = (system: InspectionSystem, markAsInspected: boole
         `成功上传${uploadedCount}张图片${failedCount > 0 ? `，${failedCount}张失败` : ''}`
       )
     } else {
-      showFailToast('上传失败')
+      forceShowFailToast('上传失败')
     }
   }
 
@@ -799,7 +800,7 @@ const handleRemovePhotoForItem = async (system: InspectionSystem, photoIndex: nu
       } catch (saveError) {
         item.photos.splice(photoIndex, 0, removedPhoto)
         item.photos_uploaded = item.photos.length > 0
-        showFailToast('删除失败，请重试')
+        forceShowFailToast('删除失败，请重试')
       }
     }
   } catch {}
@@ -807,7 +808,7 @@ const handleRemovePhotoForItem = async (system: InspectionSystem, photoIndex: nu
 
 const handleSignature = () => {
   if (!canSign.value) {
-    showFailToast('请先完成巡检记录和图片上传')
+    showValidationToast('请先完成巡检记录和图片上传')
     return
   }
   router.push({
@@ -824,16 +825,25 @@ const handleSubmit = async () => {
   if (!canSubmit.value) {
     const status = detail.value?.status
     if (status === WORK_STATUS.PENDING_CONFIRM) {
-      showFailToast('工单已提交，等待审批中')
+      showValidationToast('工单已提交，等待审批中')
     } else if (status === WORK_STATUS.RETURNED) {
-      showFailToast('工单已退回，请使用更新按钮重新提交')
+      showValidationToast('工单已退回，请使用更新按钮重新提交')
     } else if (status === WORK_STATUS.COMPLETED) {
-      showFailToast('工单已完成')
+      showValidationToast('工单已完成')
+    } else if (!allInspected.value) {
+      showValidationToast('请完成所有巡检项的检查')
+    } else if (!allPhotosUploaded.value) {
+      showValidationToast('请为所有巡检项上传图片')
+    } else if (!formData.value.signature) {
+      showValidationToast('请完成签字确认')
     } else {
-      showFailToast('请完成所有必填项')
+      showValidationToast('请完成所有必填项')
     }
     return
   }
+
+  const formValid = await validateForm()
+  if (!formValid) return
 
   try {
     await showConfirmDialog({
@@ -854,7 +864,7 @@ const handleSubmit = async () => {
     const patchResponse = await periodicInspectionService.patch(detail.value?.id!, patchData)
 
     if (patchResponse.code !== 200) {
-      showFailToast('保存工单数据失败')
+      forceShowFailToast('保存工单数据失败')
       return
     }
 
@@ -869,7 +879,7 @@ const handleSubmit = async () => {
   } catch (error) {
     if (error !== 'cancel') {
       console.error('Failed to submit:', error)
-      showFailToast('提交失败')
+      forceShowFailToast('提交失败')
     }
   } finally {
     closeToast()
@@ -888,15 +898,15 @@ const handleRecall = async () => {
       showSuccessToast('撤回成功')
       await fetchDetail()
     } else {
-      showFailToast(response.message || '撤回失败')
+      forceShowFailToast(response.message || '撤回失败')
     }
   } catch (error: any) {
     if (error !== 'cancel') {
       console.error('撤回失败:', error)
       if (error.response?.data?.detail) {
-        showFailToast(error.response.data.detail)
+        forceShowFailToast(error.response.data.detail)
       } else {
-        showFailToast('撤回失败')
+        forceShowFailToast('撤回失败')
       }
     }
   }
@@ -904,9 +914,19 @@ const handleRecall = async () => {
 
 const handleUpdate = async () => {
   if (!canUpdate.value) {
-    showFailToast('当前状态不允许更新')
+    showValidationToast('当前状态不允许更新')
     return
   }
+
+  const valid = validateRequired([
+    { key: 'allInspected', label: '巡检项', value: () => allInspected.value, message: '请完成所有巡检项的检查' },
+    { key: 'allPhotosUploaded', label: '巡检图片', value: () => allPhotosUploaded.value, message: '请为所有巡检项上传图片' },
+    { key: 'signature', label: '签字确认', value: () => formData.value.signature, message: '请完成签字确认' },
+  ])
+  if (!valid) return
+
+  const formValid = await validateForm()
+  if (!formValid) return
 
   try {
     await showConfirmDialog({
@@ -945,7 +965,7 @@ const handleUpdate = async () => {
   } catch (error: any) {
     if (error !== 'cancel') {
       console.error('Failed to update:', error)
-      showFailToast('更新失败')
+      forceShowFailToast('更新失败')
     }
   } finally {
     closeToast()
@@ -954,24 +974,27 @@ const handleUpdate = async () => {
 
 const handleResubmit = async () => {
   if (!canUpdate.value) {
-    showFailToast('当前状态不允许重新提交')
+    showValidationToast('当前状态不允许重新提交')
     return
   }
 
   if (!allInspected.value) {
-    showFailToast('请完成所有巡检项')
+    showValidationToast('请完成所有巡检项')
     return
   }
 
   if (!allPhotosUploaded.value) {
-    showFailToast('请上传所有巡检项照片')
+    showValidationToast('请上传所有巡检项照片')
     return
   }
 
   if (!formData.value.signature) {
-    showFailToast('请完成用户签字确认')
+    showValidationToast('请完成用户签字确认')
     return
   }
+
+  const formValid = await validateForm()
+  if (!formValid) return
 
   try {
     await showConfirmDialog({
@@ -992,7 +1015,7 @@ const handleResubmit = async () => {
     const patchResponse = await periodicInspectionService.patch(detail.value?.id!, patchData)
 
     if (patchResponse.code !== 200) {
-      showFailToast('保存工单数据失败')
+      forceShowFailToast('保存工单数据失败')
       return
     }
 
@@ -1008,9 +1031,9 @@ const handleResubmit = async () => {
     if (error !== 'cancel') {
       console.error('重新提交失败:', error)
       if (error.response?.data?.detail) {
-        showFailToast(error.response.data.detail)
+        forceShowFailToast(error.response.data.detail)
       } else {
-        showFailToast('重新提交失败')
+        forceShowFailToast('重新提交失败')
       }
     }
   } finally {
@@ -1033,15 +1056,15 @@ const handleDeleteWorkOrder = async () => {
       showSuccessToast('删除成功')
       router.push('/periodic-inspection')
     } else {
-      showFailToast(response.message || '删除失败')
+      forceShowFailToast(response.message || '删除失败')
     }
   } catch (error: any) {
     if (error !== 'cancel') {
       console.error('删除失败:', error)
       if (error.response?.data?.detail) {
-        showFailToast(error.response.data.detail)
+        forceShowFailToast(error.response.data.detail)
       } else {
-        showFailToast('删除失败')
+        forceShowFailToast('删除失败')
       }
     }
   } finally {
@@ -1056,7 +1079,7 @@ const handleApprovePass = async () => {
   if (!detail.value?.id) return
 
   if (isSubmitting.value) {
-    showFailToast('正在处理中，请勿重复提交')
+    forceShowFailToast('正在处理中，请勿重复提交')
     return
   }
 
@@ -1079,7 +1102,7 @@ const handleApprovePass = async () => {
   } catch (error) {
     if (error !== 'cancel') {
       console.error('Failed to approve:', error)
-      showFailToast('审批失败')
+      forceShowFailToast('审批失败')
     }
   } finally {
     closeToast()
@@ -1094,7 +1117,7 @@ const handleApproveReject = () => {
   if (!detail.value?.id) return
 
   if (isSubmitting.value) {
-    showFailToast('正在处理中，请勿重复提交')
+    forceShowFailToast('正在处理中，请勿重复提交')
     return
   }
 
@@ -1110,15 +1133,15 @@ const confirmReject = async () => {
 
   const reason = rejectReason.value.trim()
   if (!reason) {
-    showFailToast('请输入工单退回原因')
+    showValidationToast('请输入工单退回原因')
     return
   }
   if (reason.length < 10) {
-    showFailToast('退回原因至少需要10个字符')
+    showValidationToast('退回原因至少需要10个字符')
     return
   }
   if (reason.length > 500) {
-    showFailToast('退回原因不能超过500个字符')
+    showValidationToast('退回原因不能超过500个字符')
     return
   }
 
@@ -1144,7 +1167,7 @@ const confirmReject = async () => {
   } catch (error) {
     if (error !== 'cancel') {
       console.error('Failed to reject:', error)
-      showFailToast('退回失败')
+      forceShowFailToast('退回失败')
     }
   } finally {
     closeToast()
@@ -1297,6 +1320,7 @@ watch(
     </van-nav-bar>
 
     <div v-if="detail" class="content">
+      <van-form ref="formRef">
       <van-cell-group inset title="基本资料">
         <van-cell title="项目名称" :value="detail.project_name" />
         <van-cell title="工单编号">
@@ -1475,6 +1499,8 @@ watch(
         work-order-type="periodic_inspection"
         :work-order-id="detail.id"
       />
+
+      </van-form>
 
       <div v-if="canUpdate" class="action-buttons">
         <van-notice-bar

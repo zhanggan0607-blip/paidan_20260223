@@ -2,15 +2,18 @@
 defineOptions({ name: 'SpotWorkQuickFillPage' })
 import { ref, onMounted, computed, onActivated } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { showLoadingToast, closeToast, showSuccessToast, showFailToast } from 'vant'
+import { showLoadingToast, closeToast, showSuccessToast } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { spotWorkService, projectInfoService } from '../services'
 import { formatDate } from '@sstcp/shared'
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables'
 import type { ProjectInfo } from '../types/api'
 
 const router = useRouter()
 const route = useRoute()
 const { goBack } = useNavigation()
+const { formRef, requiredRule, validateRequired, validateForm } = useFormValidation()
 
 const formData = ref({
   projectId: '',
@@ -132,14 +135,15 @@ const handleWorkerEntry = () => {
 }
 
 const handleSubmit = async () => {
-  if (!formData.value.projectName) {
-    showFailToast('请选择项目名称')
-    return
-  }
-  if (!formData.value.workContent) {
-    showFailToast('请输入工作内容')
-    return
-  }
+  const pickerValid = validateRequired([
+    { key: 'projectName', label: '项目名称', value: () => formData.value.projectName, message: '请选择项目名称' },
+    { key: 'workDateStart', label: '用工开始日期', value: () => formData.value.workDateStart, message: '请选择用工开始日期' },
+    { key: 'workDateEnd', label: '用工结束日期', value: () => formData.value.workDateEnd, message: '请选择用工结束日期' },
+  ])
+  if (!pickerValid) return
+
+  const formValid = await validateForm()
+  if (!formValid) return
 
   loading.value = true
   showLoadingToast({ message: '提交中...', forbidClick: true })
@@ -158,11 +162,11 @@ const handleSubmit = async () => {
       clearFormStorage()
       goBack()
     } else {
-      showFailToast(response.message || '提交失败')
+      forceShowFailToast(response.message || '提交失败')
     }
   } catch (error) {
     console.error('Failed to submit:', error)
-    showFailToast('提交失败，请重试')
+    forceShowFailToast('提交失败，请重试')
   } finally {
     loading.value = false
     closeToast()
@@ -203,6 +207,7 @@ onActivated(() => {
       </template>
     </van-nav-bar>
 
+    <van-form ref="formRef">
     <van-cell-group inset title="基本信息">
       <van-cell
         :title="selectedProjectName || '请选择项目'"
@@ -228,6 +233,7 @@ onActivated(() => {
         maxlength="800"
         show-word-limit
         required
+        :rules="requiredRule('工作内容')"
       />
       <van-cell is-link @click="handleWorkerEntry">
         <template #title>
@@ -247,6 +253,7 @@ onActivated(() => {
     <div class="submit-btn">
       <van-button type="primary" block :loading="loading" @click="handleSubmit"> 提交 </van-button>
     </div>
+    </van-form>
 
     <van-popup v-model:show="showProjectPicker" position="bottom" round>
       <van-picker

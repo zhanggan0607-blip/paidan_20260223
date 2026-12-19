@@ -4,15 +4,17 @@ import {
   showLoadingToast,
   closeToast,
   showSuccessToast,
-  showFailToast,
   showConfirmDialog,
 } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { repairToolsService } from '../services'
 import { formatDate } from '@sstcp/shared'
 import { useNavigation } from '../composables/useNavigation'
+import { useFormValidation } from '../composables'
 import type { RepairToolsUsage } from '../types/api'
 
 const { goBack } = useNavigation()
+const { formRef, validateRequired } = useFormValidation()
 const loading = ref(false)
 const issueList = ref<RepairToolsUsage[]>([])
 
@@ -59,16 +61,24 @@ const handleOpenReturn = (item: RepairToolsUsage) => {
  * 提交归还
  */
 const handleSubmitReturn = async () => {
-  if (!selectedItem.value) {
-    showFailToast('请选择要归还的工具')
-    return
-  }
-  if (returnForm.value.returnQuantity <= 0) {
-    showFailToast('请输入归还数量')
-    return
-  }
+  const valid = validateRequired([
+    {
+      key: 'selectedItem',
+      label: '工具',
+      value: () => selectedItem.value,
+      message: '请选择要归还的工具',
+    },
+    {
+      key: 'returnQuantity',
+      label: '归还数量',
+      value: () => returnForm.value.returnQuantity,
+      message: '请输入归还数量',
+    },
+  ])
+  if (!valid) return
+  if (!selectedItem.value) return
   if (returnForm.value.returnQuantity > maxReturnQuantity.value) {
-    showFailToast('归还数量不能超过待归还数量')
+    forceShowFailToast('归还数量不能超过待归还数量')
     return
   }
 
@@ -98,11 +108,11 @@ const handleSubmitReturn = async () => {
       }
       fetchIssueList()
     } else {
-      showFailToast(response.message || '归还失败')
+      forceShowFailToast(response.message || '归还失败')
     }
   } catch (error) {
     console.error('Failed to submit:', error)
-    showFailToast('归还失败，请重试')
+    forceShowFailToast('归还失败，请重试')
   } finally {
     loading.value = false
     closeToast()
@@ -196,49 +206,51 @@ onMounted(() => {
         </div>
 
         <div class="popup-body">
-          <van-cell-group inset>
-            <van-field
-              name="工具名称"
-              :model-value="selectedItem?.tool_name || ''"
-              label="工具名称"
-              readonly
-            />
-            <van-field
-              name="规格型号"
-              :model-value="selectedItem?.specification || '-'"
-              label="规格型号"
-              readonly
-            />
-            <van-field
-              name="领用数量"
-              :model-value="selectedItem?.quantity || 0"
-              label="领用数量"
-              readonly
-            />
-            <van-field
-              name="已归还"
-              :model-value="selectedItem?.return_quantity || 0"
-              label="已归还"
-              readonly
-            />
-            <van-field
-              name="待归还"
-              :model-value="getPendingReturn(selectedItem)"
-              label="待归还"
-              readonly
-            />
-            <van-field name="归还数量" label="归还数量" required>
-              <template #input>
-                <van-stepper
-                  v-model="returnForm.returnQuantity"
-                  :min="1"
-                  :max="maxReturnQuantity"
-                  theme="round"
-                  button-size="22"
-                />
-              </template>
-            </van-field>
-          </van-cell-group>
+          <van-form ref="formRef">
+            <van-cell-group inset>
+              <van-field
+                name="工具名称"
+                :model-value="selectedItem?.tool_name || ''"
+                label="工具名称"
+                readonly
+              />
+              <van-field
+                name="规格型号"
+                :model-value="selectedItem?.specification || '-'"
+                label="规格型号"
+                readonly
+              />
+              <van-field
+                name="领用数量"
+                :model-value="selectedItem?.quantity || 0"
+                label="领用数量"
+                readonly
+              />
+              <van-field
+                name="已归还"
+                :model-value="selectedItem?.return_quantity || 0"
+                label="已归还"
+                readonly
+              />
+              <van-field
+                name="待归还"
+                :model-value="getPendingReturn(selectedItem)"
+                label="待归还"
+                readonly
+              />
+              <van-field name="归还数量" label="归还数量" required>
+                <template #input>
+                  <van-stepper
+                    v-model="returnForm.returnQuantity"
+                    :min="1"
+                    :max="maxReturnQuantity"
+                    theme="round"
+                    button-size="22"
+                  />
+                </template>
+              </van-field>
+            </van-cell-group>
+          </van-form>
         </div>
 
         <div class="popup-footer">

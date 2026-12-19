@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, onActivated, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { showLoadingToast, closeToast, showFailToast, showImagePreview } from 'vant'
+import { showLoadingToast, closeToast, showImagePreview } from 'vant'
+import { forceShowFailToast } from '../utils/forceShowToast'
 import { maintenanceLogService } from '../services'
 import type { MaintenanceLog, OperationLog } from '../types/api'
 import { formatDate, formatDateTime } from '@sstcp/shared'
@@ -49,7 +50,7 @@ const formatOperationTime = (dateStr: string) => {
 const fetchLogDetail = async () => {
   const id = route.params.id
   if (!id) {
-    showFailToast('日志ID不存在')
+    forceShowFailToast('日志ID不存在')
     return
   }
 
@@ -78,11 +79,11 @@ const fetchLogDetail = async () => {
       // 获取操作日志
       fetchOperationLogs(Number(id))
     } else {
-      showFailToast(response.message || '获取详情失败')
+      forceShowFailToast(response.message || '获取详情失败')
     }
   } catch (error) {
     console.error('Failed to fetch log detail:', error)
-    showFailToast('获取详情失败')
+    forceShowFailToast('获取详情失败')
   } finally {
     loading.value = false
     closeToast()

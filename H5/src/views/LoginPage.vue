@@ -6,6 +6,9 @@ import { authService } from '../services/auth'
 import { useUserStore } from '../stores/userStore'
 const userStore = useUserStore()
 import { onlineUserService } from '../services/onlineUser'
+import { useFormValidation } from '../composables'
+
+const { formRef, requiredRule, validateForm } = useFormValidation()
 
 const router = useRouter()
 const route = useRoute()
@@ -15,14 +18,8 @@ const password = ref('')
 const loading = ref(false)
 
 const handleLogin = async () => {
-  if (!username.value.trim()) {
-    showToast('请输入用户名')
-    return
-  }
-  if (!password.value.trim()) {
-    showToast('请输入密码')
-    return
-  }
+  const formValid = await validateForm()
+  if (!formValid) return
 
   loading.value = true
   showLoadingToast({
@@ -122,37 +119,32 @@ const handleLogin = async () => {
       </div>
     </div>
 
-    <form class="login-form" @submit.prevent="handleLogin">
+    <van-form ref="formRef" class="login-form">
       <div class="form-title">账号登录</div>
 
       <div class="form-fields">
-        <div class="field-group">
-          <label for="username" class="field-label">用户名</label>
-          <input
-            id="username"
-            v-model="username"
-            type="text"
-            name="username"
-            class="field-input"
-            placeholder="请输入用户名"
-            autocomplete="username"
-          />
-        </div>
-        <div class="field-group">
-          <label for="password" class="field-label">密码</label>
-          <input
-            id="password"
-            v-model="password"
-            type="password"
-            name="password"
-            class="field-input"
-            placeholder="请输入密码"
-            autocomplete="current-password"
-          />
-        </div>
+        <van-field
+          v-model="username"
+          name="username"
+          label="用户名"
+          placeholder="请输入用户名"
+          required
+          :rules="requiredRule('用户名')"
+          autocomplete="username"
+        />
+        <van-field
+          v-model="password"
+          name="password"
+          label="密码"
+          type="password"
+          placeholder="请输入密码"
+          required
+          :rules="requiredRule('密码')"
+          autocomplete="current-password"
+        />
       </div>
 
-      <button type="submit" class="login-btn" :disabled="loading">
+      <button type="button" class="login-btn" :disabled="loading" @click="handleLogin">
         <span v-if="!loading">登 录</span>
         <span v-else>登录中...</span>
       </button>
@@ -160,7 +152,7 @@ const handleLogin = async () => {
       <div class="login-tip">
         <span>默认密码为 Sstcp@手机号后4位</span>
       </div>
-    </form>
+    </van-form>
   </div>
 </template>
 
@@ -322,5 +314,56 @@ const handleLogin = async () => {
   text-align: center;
   font-size: 12px;
   color: var(--color-text-placeholder);
+}
+
+.login-form :deep(.van-cell) {
+  flex-direction: column;
+  padding: 0;
+  background: transparent;
+}
+
+.login-form :deep(.van-cell::after) {
+  display: none;
+}
+
+.login-form :deep(.van-field__label) {
+  width: auto;
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+
+.login-form :deep(.van-field__body) {
+  height: 44px;
+  padding: 0 14px;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.login-form :deep(.van-field__body:focus-within) {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-subtle);
+}
+
+.login-form :deep(.van-field__control) {
+  height: 44px;
+  font-size: 14px;
+  font-family: var(--font-sans);
+  color: var(--color-text-primary);
+}
+
+.login-form :deep(.van-field__control::placeholder) {
+  color: var(--color-text-placeholder);
+}
+
+.login-form :deep(.van-field__error-message) {
+  font-size: 12px;
+  padding-top: 4px;
 }
 </style>
