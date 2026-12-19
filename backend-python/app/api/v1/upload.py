@@ -131,6 +131,19 @@ def _upload_to_oss(file_data: bytes, upload_date: str, stored_filename: str, con
         return None
 
 
+def _store_upload(content: bytes, upload_date: str, stored_filename: str, content_type: str) -> tuple[str, str | None, bytes]:
+    """
+    存储上传内容并返回 (storage_type, oss_url, file_data)
+
+    生产库 uploaded_file.file_data 为 NOT NULL，OSS 模式必须写入空字节占位，
+    否则入库时会抛 NotNullViolation 导致上传接口 500。
+    """
+    oss_url = _upload_to_oss(content, upload_date, stored_filename, content_type)
+    if oss_url:
+        return "oss", oss_url, b""
+    return "database", None, content
+
+
 @router.post("", response_model=ApiResponse)
 async def upload_file(
     file: UploadFile = File(...),
@@ -188,9 +201,7 @@ async def upload_file(
     stored_filename = f"{uuid.uuid4().hex}.{file_ext}"
     file_path = UploadedFile.generate_file_path(today, stored_filename)
 
-    oss_url = _upload_to_oss(content, today, stored_filename, file.content_type)
-    storage_type = "oss" if oss_url else "database"
-    file_data = None if oss_url else content
+    storage_type, oss_url, file_data = _store_upload(content, today, stored_filename, file.content_type)
 
     uploaded_file = UploadedFile(
         file_id=file_id,
@@ -256,9 +267,7 @@ async def _process_single_upload(file: UploadFile, db: Session) -> dict:
     stored_filename = f"{uuid.uuid4().hex}.{file_ext}"
     file_path = UploadedFile.generate_file_path(today, stored_filename)
 
-    oss_url = _upload_to_oss(content, today, stored_filename, file.content_type)
-    storage_type = "oss" if oss_url else "database"
-    file_data = None if oss_url else content
+    storage_type, oss_url, file_data = _store_upload(content, today, stored_filename, file.content_type)
 
     uploaded_file = UploadedFile(
         file_id=file_id,
@@ -399,9 +408,7 @@ async def upload_base64(
     stored_filename = f"{uuid.uuid4().hex}.{file_ext}"
     file_path = UploadedFile.generate_file_path(today, stored_filename)
 
-    oss_url = _upload_to_oss(image_data, today, stored_filename, content_type)
-    storage_type = "oss" if oss_url else "database"
-    file_data = None if oss_url else image_data
+    storage_type, oss_url, file_data = _store_upload(image_data, today, stored_filename, content_type)
 
     uploaded_file = UploadedFile(
         file_id=file_id,

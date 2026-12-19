@@ -45,12 +45,26 @@ class OSSService:
         try:
             import oss2
             auth = oss2.Auth(self._access_key_id, self._access_key_secret)
-            self._bucket = oss2.Bucket(auth, self._endpoint, self._bucket_name)
+            self._bucket = oss2.Bucket(auth, self._endpoint_with_scheme(), self._bucket_name)
             self._bucket.get_bucket_info()
             logger.info(f"阿里云OSS连接成功: bucket={self._bucket_name}, endpoint={self._endpoint}")
         except Exception as e:
             logger.error(f"阿里云OSS连接失败: {str(e)}")
             self._enabled = False
+
+    def _endpoint_with_scheme(self) -> str:
+        """
+        带协议头的 endpoint
+
+        oss2 生成签名URL的协议取自 endpoint，缺省为 http，
+        HTTPS 站点使用 http 图片会被浏览器按混合内容拦截。
+        """
+        if self._endpoint.startswith(("http://", "https://")):
+            return self._endpoint
+        return f"https://{self._endpoint}"
+
+    def _endpoint_host(self) -> str:
+        return self._endpoint.replace("https://", "").replace("http://", "").rstrip("/")
 
     @property
     def is_available(self) -> bool:
@@ -107,7 +121,7 @@ class OSSService:
         """
         if self._cdn_domain:
             return f"https://{self._cdn_domain}/{oss_key}"
-        return f"https://{self._bucket_name}.{self._endpoint}/{oss_key}"
+        return f"https://{self._bucket_name}.{self._endpoint_host()}/{oss_key}"
 
     def generate_signed_url(self, oss_key: str, expires: int = 3600) -> str:
         """

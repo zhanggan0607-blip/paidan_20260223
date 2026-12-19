@@ -376,11 +376,13 @@ def get_image_url_or_path(relative_path: str, db: Session = None) -> str:
             if uploaded_file.storage_type == "database":
                 return f"db://{relative_path}"
             if uploaded_file.storage_type == "oss" and uploaded_file.oss_url:
+                oss_service = get_oss_service()
+                if oss_service.is_available:
+                    return oss_service.generate_signed_url(oss_key, expires=600)
                 return uploaded_file.oss_url
-    if settings.aliyun_oss_enabled:
-        oss_service = get_oss_service()
-        if oss_service.is_available:
-            return oss_service.get_file_url(oss_key)
+    oss_service = get_oss_service()
+    if oss_service.is_available:
+        return oss_service.generate_signed_url(oss_key, expires=600)
     upload_dir = "/app/uploads"
     if relative_path.startswith("/"):
         local_path = upload_dir + relative_path.replace("/uploads", "")
@@ -388,8 +390,6 @@ def get_image_url_or_path(relative_path: str, db: Session = None) -> str:
         local_path = os.path.join(upload_dir, relative_path.replace("uploads/", ""))
     if os.path.exists(local_path):
         return local_path
-    if settings.aliyun_oss_enabled:
-        return f"https://{settings.aliyun_oss_bucket_name}.{settings.aliyun_oss_endpoint}/{oss_key}"
     return f"{settings.server_base_url}{relative_path}"
 
 
@@ -439,7 +439,10 @@ def create_image_from_url(url_or_path: str, width: float, height: float, db: Ses
                 server_parsed = urlparse(settings.server_base_url)
                 if server_parsed.hostname:
                     allowed_domains.append(server_parsed.hostname)
-            if allowed_domains and parsed.hostname not in allowed_domains:
+            if allowed_domains and not any(
+                parsed.hostname == domain or (parsed.hostname or "").endswith(f".{domain}")
+                for domain in allowed_domains
+            ):
                 logger.warning(f"图片URL域名不在白名单中: {parsed.hostname}, 允许: {allowed_domains}")
                 return None
             response = requests.get(url_or_path, timeout=10)

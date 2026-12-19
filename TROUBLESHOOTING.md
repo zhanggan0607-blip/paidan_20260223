@@ -3,6 +3,548 @@
 > 本文档记录项目开发过程中遇到的所有错误和解决方案，避免重复问题
 > **重要：每次开发新功能或修复问题前，请先查阅本文档**
 
+## 2026-12-18 修复：上传图片 100% 失败（file_data 非空约束 + OSS 私有桶）
+### 类型
+修复（代码，后端 v2.4.3）
+### 概要
+桶名改对（见下一条 2026-12-17 记录）后，OSS 恢复可用，上传走 OSS 分支写入 `file_data=None`，而生产库 `uploaded_file.file_data` 为 `NOT NULL`，导致所有上传接口 500。2026-12-17 17:11 ~ 2026-12-18 16:29 累计失败 75 次（用户 18738335774 等）。同时发现 OSS 桶 `sstcp2026` 为私有读，原代码直接把公开 URL 302 给浏览器/`<img>`，即便上传成功也会 403。
+### 核心根因
+1. 模型与库结构漂移：`app/models/uploaded_file.py` 声明 `file_data` 可空，生产库实际 `is_nullable=NO`，项目无迁移工具兜底
+2. OSS 分支写 `file_data=None` → `psycopg2.errors.NotNullViolation` → `IntegrityError` → 接口 500
+3. 私有桶访问缺失：`files.py`、`export_pdf_base.py` 均直接返回/重定向 `oss_url`（公开 URL），私有桶匿名 GET 返回 403
+4. `OSSService.generate_signed_url()` 早已实现但全项目零调用，属"写了没用"的死能力
+5. 修完签名 URL 后发现生产站点是 HTTPS，而 oss2 生成的签名 URL 协议取自 endpoint，配置为 `oss-cn-shanghai.aliyuncs.com`（无协议头）时默认出 `http://`，浏览器会按混合内容拦截图片；另：Docker Hub 拉不到 `python:3.11-slim-bookworm`（`registry-1.docker.io` 连接超时），需用国内镜像源
+### 明细
+- 文件: `backend-python/app/api/v1/upload.py`
+  - 新增 `_store_upload()`，三个上传入口（单图 `:204`、批量 `:270`、base64 `:411`）统一走它
+  - 改动: OSS 模式下 `file_data` 由 `None` 改为 `b""`（满足 NOT NULL，且读取路径先命中 OSS 分支，不受影响）
+- 文件: `backend-python/app/api/v1/files.py`
+  - 新增 `_get_oss_signed_url()` / `_oss_redirect()` / `_download_from_oss()`，签名有效期 3600s
+  - 改动: 4 处 `RedirectResponse(url=uploaded_file.oss_url)` → `_oss_redirect()`；签名失败返回 503 而不是回退公开 URL
+  - 改动: 缩略图 3 段重复的 `urllib.request.urlopen(oss_url)` 合并为 `_download_from_oss()`（重复≥3次必须提级）
+  - 改动: `_try_recover_from_oss()` 自愈建记录时 `file_data=None` → `b""`（否则自愈也会 500）
+- 文件: `backend-python/app/services/export_pdf_base.py`
+  - 改动: `get_image_url_or_path()` OSS 分支返回签名 URL（600s），不再返回公开 URL
+  - 改动: `create_image_from_url()` 域名白名单支持子域匹配（签名 URL 主机是 `sstcp2026.oss-cn-shanghai.aliyuncs.com`，原逻辑与 `aliyun_oss_endpoint` 精确比较会永远不匹配，PDF 里图片被丢弃）
+- 新增: `backend-python/tests/test_upload_storage_mode.py`（5 个回归用例）
+- 文件: `backend-python/app/utils/oss_service.py`
+  - 改动: 新增 `_endpoint_with_scheme()` / `_endpoint_host()`，`oss2.Bucket` 用带协议头的 endpoint 初始化，签名 URL 强制 https；`get_file_url()` 用去协议头的主机名拼接，避免双协议
+- 版本: `VERSION` 2.4.2 → 2.4.4（2.4.3 为首次修复版本，2.4.4 补 https 签名）
+### 规则
+1. ORM 模型的 `nullable` 不能当作数据库真源；涉及 NOT NULL 列必须有回归测试覆盖写入值
+2. 私有 OSS 桶只能通过签名 URL 或后端代理访问，禁止把 `oss_url` 直接给前端
+3. 同一段逻辑出现 3 次必须提级（对象存储读取已统一到 `_download_from_oss`）
+4. 存储模式切换必须做"上传成功 + 读取 200"双端验证，只验证上传会漏掉 403
+5. HTTPS 站点下所有图片 URL 必须是 https，签名 URL 的协议由 endpoint 决定，配置里要显式带协议头
+6. Docker Hub 不可达时改用国内镜像源拉基础镜像：`docker pull docker.m.daocloud.io/library/python:3.11-slim-bookworm` 后 `docker tag` 成原镜像名，Dockerfile 无需改动
+### 测试
+- 单元: `pytest tests/test_upload_storage_mode.py` → 5 passed；`pytest tests/test_api.py tests/test_export_pdf.py` → 31 passed
+- 全量: `pytest -q` → 154 passed, 5 failed（`test_approval.py` Fake 对象缺 `work_id` 等、`test_spare_parts_stock.py` 时间戳并发重复，均为既有问题，与本次改动无关）
+- 生产: v2.4.4 已上线（容器 `running healthy`，health 返回 `version: 2.4.4`）
+  - 真实上传接口：`POST /api/v1/upload/base64` → code=200，返回 `/uploads/20261218/31a3....png`
+  - 文件接口：`GET /api/v1/files/20261218/31a3....png` → 307，`Location: https://sstcp2026.oss-cn-shanghai.aliyuncs.com/...&Signature=...`
+  - 签名URL直连：HTTP 200，字节数 67（与上传一致）
+  - 入库校验：`storage_type=oss`，`file_data` 长度 0 且非 NULL（不再触发 NotNullViolation）
+  - 历史数据回归：`storage_type=database` 共 3594 条，抽查 3 条经文件接口返回字节数与 `file_size` 完全一致（210662/187756/290096）
+  - 真实用户验证：19:04 有用户上传 3 张 `IMG_20261218_*.jpg` 全部成功入库且签名读取 200
+  - OSS 孤儿清理：删除 78 个无引用对象（12.67MB），保留 DB 仍引用的 3 个真实用户照片
+  - 服务器清理：删除 `v2.4.1`/`v2.4.3` 后端镜像、`v2.3.8` PC 前端镜像与传输 tar，回收 491.1MB
+### 自检命令
+```bash
+# 1. 回归测试
+cd backend-python && python -m pytest tests/test_upload_storage_mode.py -q
+# 2. 生产链路：OSS 写入 → 入库 → 签名读取 200 → 清理
+ssh root@8.153.93.123 "docker exec -i sstcp-backend python -" <<'PY'
+import os, urllib.request
+from datetime import datetime
+from app.database import SessionLocal
+from app.models.uploaded_file import UploadedFile
+from app.api.v1.upload import _store_upload
+from app.api.v1.files import _get_oss_signed_url
+today = datetime.now().strftime("%Y%m%d")
+st, url, data = _store_upload(b"\x89PNG\r\n\x1a\n" + b"0" * 32, today, "selfcheck.png", "image/png")
+print("storage_type:", st, "file_data_len:", len(data))
+db = SessionLocal()
+f = UploadedFile(file_id="selfcheck", original_filename="selfcheck.png", stored_filename="selfcheck.png",
+                 content_type="image/png", file_data=data, file_size=len(data), upload_date=today,
+                 file_path=f"/uploads/{today}/selfcheck.png", storage_type=st, oss_url=url)
+db.add(f); db.commit(); print("入库成功 id:", f.id)
+signed = _get_oss_signed_url(f.file_path); print("签名URL:", signed[:80])
+print("读取状态:", urllib.request.urlopen(signed, timeout=15).status)
+db.delete(f); db.commit(); db.close()
+PY
+```
+### 遗留待办
+- 死路由 `files.py @router.get("/by-id/{file_id}")` 仍待清理（被 `/{upload_date}/{filename}` 抢先匹配）
+- `uploaded_file.file_data` 在库中仍是 NOT NULL，长期建议走 alembic 迁移放开并补迁移机制
+- 签名 URL 有效期 3600s、PDF 导出 600s，若前端有长时间挂起的预览需注意过期重取
+
+## 2026-12-17 修复：OSS 桶名配置错误，上传长期降级存数据库
+### 类型
+修复（运维配置，未改代码）
+### 概要
+生产 `ALIYUN_OSS_BUCKET_NAME` 配置为 `sstcp-uploads`，该桶在阿里云账号中不存在（账号实际只有 `sstcp2026`、`toubiaojingling-ai`），导致 OSS 自 2026-08-12 容器启动起一直初始化失败，全部上传降级写入 PostgreSQL 的 `uploaded_file.file_data`，累计 3594 个文件、775MB（占库总容量 855MB 的 90.6%）。
+### 核心根因
+1. 配置的桶名与阿里云账号实际桶名不一致，OSS SDK 初始化时 `get_bucket_info()` 抛 `NoSuchBucket`
+2. `OSSService.__init__` 捕获异常后仅将 `_enabled` 置为 False 并打一条 ERROR 日志，上传链路 `_upload_to_oss` 静默返回 None 降级到数据库，业务无感知，因此问题隐藏了 4 个月
+### 明细
+- 配置文件: `/opt/sstcp/.env.production` 第 31 行
+- 改动: `ALIYUN_OSS_BUCKET_NAME=sstcp-uploads` → `sstcp2026`
+- 备份: `/opt/sstcp/.env.production.bak.20261217`
+- 生效方式: `cd /opt/sstcp && docker compose up -d --force-recreate backend`（env_file 变更需重建容器，restart 无效）
+- 未改代码；历史数据仍在数据库中，代码已兼容 `storage_type=database` 读取
+### 规则
+1. OSS 等外部存储初始化失败必须**显式告警**，不能只打日志后静默降级，否则故障可长期隐藏
+2. 修改 `env_file` 后必须 `--force-recreate`，仅 `restart` 不会重新注入环境变量
+3. 部署/巡检时应校验 OSS 桶是否存在，而不是只看容器 healthy
+4. 图片长期存数据库会使备份与迁移成本线性上升，需监控 `uploaded_file` 表体积占比
+### 测试
+- 容器内环境变量确认: `ALIYUN_OSS_BUCKET_NAME=sstcp2026`
+- OSS 往返测试: 上传 `_healthcheck/probe.txt` 成功返回 `https://sstcp2026.oss-cn-shanghai.aliyuncs.com/_healthcheck/probe.txt`，删除返回 True
+- 健康检查: `{"status":"healthy","database":"healthy"}`
+- 登录: `POST /api/v1/auth/login`（张干）code=200
+- 历史图片读取: `/api/v1/files/20261216/7f96...jpg` → HTTP 200，210662 字节，与原文件大小完全一致
+### 遗留待办
+- **死路由**: `files.py` 中 `@router.get("/by-id/{file_id}")`（第 236 行）定义在 `@router.get("/{upload_date}/{filename}")`（第 157 行）之后，被后者先匹配，导致该接口永远不可达（请求会落到"按日期+文件名"逻辑并返回占位图）。前端无任何调用（全项目仅此一处定义），属死代码，建议删除或调整路由顺序
+### 自检命令
+```bash
+# 1. 确认配置已改
+grep ALIYUN_OSS_BUCKET_NAME /opt/sstcp/.env.production
+# 2. OSS 往返测试
+ssh root@8.153.93.123 "docker exec -i sstcp-backend python -" <<'PY'
+from app.utils.oss_service import get_oss_service
+s = get_oss_service(); print("available:", s.is_available)
+print(s.upload_file(b"probe", "_healthcheck/probe.txt", "text/plain"))
+print("deleted:", s.delete_file("_healthcheck/probe.txt"))
+PY
+# 3. 统计图片占库比例
+ssh root@8.153.93.123 "docker exec -i sstcp-backend python -" <<'PY'
+import os
+from sqlalchemy import create_engine, text
+e = create_engine(os.environ["DATABASE_URL"])
+with e.connect() as c:
+    print(c.execute(text("select pg_size_pretty(pg_total_relation_size('uploaded_file'))")).scalar())
+    print(c.execute(text("select storage_type, count(*) from uploaded_file group by storage_type")).fetchall())
+PY
+```
+
+## 2026-12-17 处理：AccessKey 被禁用导致身份证 OCR 不可用
+### 类型
+修复（凭证恢复，未改代码）
+### 概要
+管理员在阿里云 RAM 控制台禁用了长期 AccessKey（末 4 位 cpvz），导致身份证 OCR 识别全部失败（`InvalidAccessKeyId.Inactive`）。重新启用该 Key 后恢复正常，无需改配置、无需重启容器。
+### 核心根因
+1. 生产环境 OCR 与 OSS 共用同一把 RAM AccessKey（账号 1346646379062858 / 用户 power-application-user / 末 4 位 cpvz）
+2. 该 Key 被禁用后，OCR 调用返回 `Specified access key is disabled`，前端身份证识别功能整体不可用
+3. 阿里云 AK 禁用/启用存在数分钟传播延迟：11:46 检查仍有效，11:49 才变为禁用状态
+### 明细
+- 检测手段: STS `GetCallerIdentity` 查真实归属 + OCR SDK 真实调用（不能只看 OSS 是否能连）
+- 恢复动作: 阿里云 RAM 控制台重新启用该 AccessKey，配置与容器均未改动
+- 影响范围: H5 报工身份证扫描、PC 人员录入身份证识别、施工人员登记
+### 规则
+1. **AK 是生产唯一凭证，删除/禁用前必须先新建并验证替换**，不能先删后建
+2. 判断 AK 是否有效必须用 STS `GetCallerIdentity` 实测，禁用存在传播延迟，不能凭控制台操作时间判断
+3. OCR 与 OSS 共用一把 AK，任一功能异常时先查凭证状态
+4. 新 Secret 只在创建时展示一次，必须在创建当下写入 `.env` 保存，否则只能重建
+### 测试
+- STS `GetCallerIdentity` → `acs:ram::1346646379062858:user/power-application-user`
+- OCR 真实调用 → 鉴权通过（返回 `InvalidImage.Restriction` 图片尺寸校验错误，属业务校验，证明凭证已恢复）
+- OSS 鉴权 → OK，可列出桶 `['sstcp2026', 'toubiaojingling-ai']`
+### 遗留问题
+- `ALIYUN_OSS_BUCKET_NAME=sstcp-uploads` 该桶在账号中不存在，导致 OSS 始终不可用、上传降级存数据库；`uploaded_file` 表已累积 3594 个文件、775MB（库总计 855MB）。待改桶名为 `sstcp2026` 或新建该桶
+### 自检命令
+```bash
+# 1. 确认 AK 归属与有效性
+ssh root@8.153.93.123 "docker exec -i sstcp-backend python -" <<'PY'
+from app.utils.aliyun_ocr import get_ocr_service
+r = get_ocr_service().recognize_idcard_base64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+print("凭证有效" if "InvalidAccessKeyId" not in str(r) else "凭证无效")
+PY
+# 2. 确认 OSS 桶是否存在
+ssh root@8.153.93.123 "docker exec -i sstcp-backend python -" <<'PY'
+import os, oss2
+s = oss2.Service(oss2.Auth(os.environ["ALIYUN_OSS_ACCESS_KEY_ID"], os.environ["ALIYUN_OSS_ACCESS_KEY_SECRET"]), "oss-cn-shanghai.aliyuncs.com")
+print([b.name for b in oss2.BucketIterator(s)])
+PY
+```
+
+## 2026-12-17 修复：生产全站登录 500（RDS 白名单缺失服务器内网 IP）
+### 类型
+修复（运维配置，未改代码）
+### 概要
+2026-12-16 05:18~05:38 之间起，生产服务器连接阿里云 RDS 被 pg_hba 拒绝，导致登录、查询、提交全部返回 500（错误ID c13fc539 等），持续约 21 小时，累计 761 次连接失败。恢复方式：在 RDS 白名单中补回服务器内网 IP 段 172.19.159.0/24。
+### 核心根因
+1. 阿里云 RDS `pgm-uf6cml154nbjz51y.pg.rds.aliyuncs.com` 的白名单中不再包含生产服务器内网 IP `172.19.159.110`，连接落到默认拒绝规则
+2. 报错文本 `pg_hba.conf rejects connection for host "...", no encryption` 中的 `no encryption` 是 PostgreSQL 14+ 拒绝连接的固定后缀，**不代表 SSL 问题**（实测 `sslmode=require` 返回 `server does not support SSL`，该实例 SSL 链路加密功能本身为关闭）
+3. 时间线：2026-12-16 05:18:41 最后一次成功查询（金辉查备品备件正常）→ 05:38:00 首次被拒 → 2026-12-17 02:23 恢复
+4. 期间用户反馈疑似 RDS 欠费，欠费/锁定可能触发白名单或实例状态变更，待云平台账单核对确认
+### 明细
+- 服务器: 8.153.93.123，内网 IP 172.19.159.110（eth0，DHCP 动态分配）
+- 故障表现: `[POST /api/v1/auth/login-json]` 500；`/api/v1/health` 返回 `{"status":"degraded","database":"unhealthy"}`
+- 改动: RDS 控制台 → 数据安全性 → 白名单与安全组 → 新增分组 `prod_paidan`，组内白名单 `172.19.159.0/24`（新增分组不覆盖原有分组，RDS 取并集）
+- 未改代码、未重启后端：`app/database.py#L82` 已配置 `pool_pre_ping=True`，白名单生效后连接自动重建
+### 规则
+1. 连接类故障先区分「网络不通」与「权限拒绝」：能收到 FATAL 响应说明端口可达，属权限层问题，直接查白名单，不要往 SSL/防火墙方向猜
+2. 不要把 PostgreSQL 报错里的 `no encryption` 当作 SSL 问题依据，必须用 `sslmode=require` 实测确认服务端是否支持 SSL
+3. 服务器内网 IP 为 DHCP 动态分配，RDS 白名单应配置网段（如 `172.19.159.0/24`）而非单个 IP，避免实例重启换 IP 后再次中断
+4. 阿里云 RDS 欠费/锁定可能连带白名单与实例状态变更，需在账单与白名单两处同时核对
+5. 容器健康检查不能只看 HTTP 状态码（`/health` 在 DB 挂掉时仍返回 200 + degraded），必须校验响应体 `database` 字段，否则故障无法被发现
+### 测试
+- 容器内直连：`select 1` 返回 1，`personnel` 表可读（20 行）
+- `GET /api/v1/health` → `{"status":"healthy","database":"healthy"}`
+- `POST /api/v1/auth/login`（张干/123456）→ code=200，role=管理员
+- 恢复后近 10 分钟日志无新的 ERROR（最后一条 02:22:26，02:23:29 起健康）
+### 自检命令
+```bash
+# 1. 看健康检查里 database 是否为 healthy
+curl -s http://127.0.0.1:8000/api/v1/health
+# 2. 容器内实测数据库连通
+ssh root@8.153.93.123 "docker exec -i sstcp-backend python -" <<'PY'
+import os
+from sqlalchemy import create_engine, text
+e = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+with e.connect() as c:
+    print("DB-OK", c.execute(text("select 1")).scalar())
+PY
+# 3. 定位同类故障的时间线
+ssh root@8.153.93.123 "docker logs sstcp-backend --since 168h 2>&1 | grep -c 'pg_hba.conf rejects'"
+# 4. 确认真实登录链路
+curl -s -X POST https://www.paidan.sstcp.top/api/v1/auth/login \
+  -d "username=张干&password=123456&grant_type=password" | head -c 200
+```
+
+## 2026-11-25 运维：重置用户赵玉（手机号 18838282921）登录密码
+### 类型
+运维数据操作（改生产数据，未改代码）
+### 概要
+按管理员要求，将生产库 personnel 表中 id=42（赵玉，运维人员，机电部）的密码重置为 282921（即其手机号后 6 位，与系统初始密码规则一致）。
+### 核心根因
+非缺陷，属管理员主动重置。该账号自 2026-08-26 后未再登录，用户遗忘密码。
+### 明细
+- 目标库: 阿里云 RDS `pgm-uf6cml154nbjz51y.pg.rds.aliyuncs.com:5432/tq`（内网，仅可从生产服务器 8.153.93.123 访问）
+- 目标记录: personnel.id=42, name=赵玉, phone=18838282921, role=运维人员, department=机电
+- 改动: `UPDATE personnel SET password_hash=$2b$12$..., updated_at=now() WHERE id=42`
+- 哈希算法: bcrypt（应用 `app.auth.get_password_hash`，代价因子 12）
+- `must_change_password` 保持原值 False，不强制首次登录改密
+### 规则
+1. 数据库密码字段只存 bcrypt 哈希，禁止明文；重置必须用应用同一算法生成，不能用 SQL 直接写明文
+2. 重置前必须先按唯一标识确认目标记录（本例用 id + phone 双重校验，phone 不符即中止），避免改错人
+3. 重置后必须用真实登录接口回归验证，不能只看 UPDATE 影响行数
+4. RDS 为内网地址，运维脚本须在服务器上通过 `docker exec -i sstcp-backend python -` 执行，勿在本地直连
+### 测试
+- `bcrypt.checkpw("282921", 新哈希)` → True
+- `POST https://www.paidan.sstcp.top/api/v1/auth/login`（username=赵玉, password=282921）→ code=200 登录成功，role=运维人员
+### 自检命令
+```bash
+# 在服务器上执行，确认哈希可被新密码验证
+ssh root@8.153.93.123 "docker exec -i sstcp-backend python -" <<'PY'
+import os, bcrypt
+from sqlalchemy import create_engine, text
+e = create_engine(os.environ["DATABASE_URL"])
+with e.connect() as c:
+    h = c.execute(text("SELECT password_hash FROM personnel WHERE id=42")).scalar()
+    print(bcrypt.checkpw(b"282921", h.encode()))
+PY
+# 真实登录验证
+curl -s -X POST https://www.paidan.sstcp.top/api/v1/auth/login \
+  -d "username=赵玉&password=282921&grant_type=password" | head -c 200
+```
+
+## 2026-11-13 修复：生产 HTTPS 证书过期（nginx 未重载已续期的新证书）
+### 类型
+修复
+### 概要
+线上 paidan.sstcp.top 证书于 2026-11-10 过期，但服务器磁盘上的新证书有效期至 2027-01-09（10 月 11 日已由 certbot 续期成功），根因是 nginx 容器自 8 月 12 日启动后再未重载，内存中仍是旧证书。
+### 核心根因
+1. nginx 在容器启动时把证书文件内容读入内存，`/etc/letsencrypt` 只读挂载使磁盘文件更新后容器内路径可见，但 nginx 进程不会自动重读
+2. certbot 续期时没有配置 deploy hook（`/etc/letsencrypt/renewal-hooks/deploy/` 为空），续期成功后无人触发 nginx reload
+3. nginx 容器启动时间 2026-08-12T11:46:43Z 与线上旧证书 NotBefore（2026-08-12 18:47 CST）完全吻合，可证其加载的是启动时那一刻的证书
+### 明细
+- 服务器: 8.153.93.123，容器 sstcp-nginx（nginx:1.25-alpine3.18）
+- 改动: 执行 `docker exec sstcp-nginx nginx -s reload`，线上证书立即切换为新证书（有效期至 2027-01-09，剩余 57.5 天）
+- 改动: 新增 `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh`（chmod 755），续期成功后自动 `docker exec sstcp-nginx nginx -s reload`，脚本已手动执行验证通过
+- 未改代码，仅运维层修复
+### 遗留风险
+- 同机 gcgl.sstcp.top 证书磁盘文件已于 2026-08-05 过期，且每日 certbot 续期持续失败（域名已解析到测试服务器 8.153.95.31，本机 webroot 无法完成 ACME 校验）。该域名当前由测试服务器提供服务且证书正常（至 2027-01-31），本机该证书为僵尸记录，建议后续 `certbot delete --cert-name gcgl.sstcp.top` 消除每日报错噪音
+### 规则
+1. 证书类故障先区分「证书本身是否过期」与「线上是否在提供该证书」——检查 `certbot certificates`（磁盘）与外网 443 实际返回的证书（`openssl s_client` / SslStream）必须两边都看
+2. 任何容器化 nginx 使用 Let's Encrypt，必须配置 renewal deploy hook 自动 reload；只读挂载不等于自动生效
+3. 域名解析变更后，须同步清理旧服务器上对应的 certbot 证书与续期任务，避免续期持续失败
+### 测试
+- `docker exec sstcp-nginx nginx -t` → configuration file test is successful
+- 重载后外网实测：www.paidan.sstcp.top / paidan.sstcp.top 证书 NotAfter = 2027-01-09，剩余 57.5 天
+- `certbot renew --dry-run --cert-name paidan.sstcp.top` → Congratulations, all simulated renewals succeeded
+- deploy hook 手动执行 → `[deploy-hook] sstcp-nginx 已重载，新证书生效`，退出码 0
+- `https://www.paidan.sstcp.top/login` → HTTP 200；`http://` → 301 跳转正常
+### 自检命令
+```bash
+# 1. 查磁盘证书
+certbot certificates
+# 2. 查线上实际返回的证书（不要只看磁盘）
+echo | openssl s_client -connect www.paidan.sstcp.top:443 -servername www.paidan.sstcp.top 2>/dev/null | openssl x509 -noout -dates
+# 3. 查 nginx 容器启动时间，与线上证书 NotBefore 比对
+docker inspect -f '{{.State.StartedAt}}' sstcp-nginx
+# 4. 查 deploy hook 是否存在且可执行
+ls -la /etc/letsencrypt/renewal-hooks/deploy/
+# 5. 端到端验证续期链路
+certbot renew --dry-run
+```
+
+## 2026-08-07 新增：工单问题记录功能（work_order_issue_log）部署到生产服务器
+### 类型
+新增功能 / 部署
+### 概要
+实现针对所有用户在提交特定类型单据（定期巡检单/临时维修单/零星用工单）以及部门经理审批环节中出现的各类问题进行完整记录的功能，包含问题发生时间、用户信息、单据类型、问题描述、发生环节等关键信息；已部署v2.4.1到8.153.93.123生产服务器
+### 功能说明
+新增`work_order_issue_log`表和`IssueLogService`服务，在三种工单的submit/recall/approve接口中捕获异常并记录到数据库，便于后续追踪问题根源
+### 数据库表结构（work_order_issue_log）
+- 主键: id (BIGSERIAL)
+- 工单信息: work_order_type(50), work_order_id(BIGINT), work_order_no(50)
+- 操作人: operator_name(100, NOT NULL), operator_id(BIGINT), operator_role(50)
+- 问题信息: operation_stage(20, NOT NULL, submit/recall/approve), issue_type(50, NOT NULL, permission/not_found/status_error/validation/system_error), error_code(INT, HTTP状态码), error_message(TEXT), request_params(TEXT, 脱敏)
+- 时间: created_at(TIMESTAMP, NOT NULL, 默认NOW())
+- 解决跟踪: resolved(BOOLEAN, 默认FALSE), resolved_at(TIMESTAMP), resolve_remark(TEXT)
+- 索引: idx_issue_log_type_id, idx_issue_log_operator, idx_issue_log_stage_type, idx_issue_log_created_at, idx_issue_log_resolved
+### 涉及文件
+- 文件: backend-python/app/models/work_order_issue_log.py（新增）
+  - 改动: 新增WorkOrderIssueLog模型
+- 文件: backend-python/app/services/issue_log_service.py（新增）
+  - 改动: 新增IssueLogService服务，包含log_issue和log_from_exception方法
+- 文件: backend-python/app/models/__init__.py
+  - 改动: 注册WorkOrderIssueLog到模型导出列表
+- 文件: backend-python/app/api/v1/periodic_inspection.py
+  - 改动: submit/recall/approve接口添加try-except和IssueLogService.log_from_exception调用
+- 文件: backend-python/app/api/v1/temporary_repair.py
+  - 改动: submit/recall/approve接口添加try-except和IssueLogService.log_from_exception调用
+- 文件: backend-python/app/api/v1/spot_work.py
+  - 改动: submit/recall/approve接口添加try-except和IssueLogService.log_from_exception调用
+- 文件: VERSION
+  - 改动: 从2.4.0升级到2.4.1
+### 问题类型映射
+| HTTP状态码 | issue_type | 说明 |
+|-----------|-----------|------|
+| 403 | permission | 权限不足 |
+| 404 | not_found | 工单不存在 |
+| 400（含"状态"/"只有"） | status_error | 状态不符 |
+| 400（其他） | validation | 数据校验失败 |
+| 其他 | system_error | 系统异常 |
+### 部署信息
+- 服务器: 8.153.93.123（密码: Lily421020）
+- 数据库: 101.35.134.211:5432/tq（postgres用户）
+- 版本: v2.4.1（从v2.4.0升级）
+- 镜像构建: docker build --no-cache（禁用缓存）
+- 旧版本清理: v2.3.8/v2.3.9/v2.4.0镜像已删除
+- 容器状态: healthy
+### 关键发现
+1. **postgres用户在public schema上有CREATE权限**：直接通过宿主机psql连接RDS可创建表，之前容器内CREATE SEQUENCE失败是序列权限问题，不影响CREATE TABLE
+2. **应用启动时Base.metadata.create_all可自动创建新表**：但为避免权限依赖，已手动通过psql预先创建表
+3. **测试数据已清理**：验证后已DELETE测试记录，表当前为空，等待真实问题数据
+### 验证方法
+```sql
+-- 查询最近的问题记录
+SELECT id, work_order_type, work_order_id, work_order_no, operator_name,
+       operator_role, operation_stage, issue_type, error_code,
+       left(error_message, 50) AS error_msg, created_at
+FROM work_order_issue_log
+ORDER BY id DESC LIMIT 20;
+
+-- 按工单类型和环节统计
+SELECT work_order_type, operation_stage, issue_type, count(*) AS cnt
+FROM work_order_issue_log
+GROUP BY work_order_type, operation_stage, issue_type
+ORDER BY work_order_type, operation_stage;
+```
+
+## 2026-08-07 修复：三种工单类型partial_update方法不记录状态流转操作日志
+### 类型
+修复 / 重复合并 / 共用提级
+### 概要
+定期巡检单、临时维修单、零星用工单的partial_update方法均不记录submit/approve/recall/reject操作日志，导致无法追溯工单状态变更历史；已统一修复并部署v2.4.0
+### 核心根因
+1. 三种工单Service的partial_update方法只更新status字段，不调用_create_operation_log
+2. 对比spot_work.py的quick_fill方法（第777行记录submit日志）和weekly_report.py（API层记录submit/approve），partial_update缺失日志记录
+3. 定期巡检单正常完成工单的操作日志是通过批量补录脚本插入的，非API自动记录
+### 明细
+- 文件: backend-python/app/services/periodic_inspection.py（v2.3.9已修复）
+  - 改动: partial_update方法新增old_status记录和_log_status_transition方法
+- 文件: backend-python/app/services/temporary_repair.py
+  - 改动: partial_update方法新增old_status记录和_log_status_transition方法，支持temporary_repair类型
+- 文件: backend-python/app/services/spot_work.py
+  - 改动: partial_update方法新增old_status记录和_log_status_transition方法，支持spot_work类型
+- 文件: backend-python/app/api/v1/periodic_inspection.py（v2.3.9已修复）
+  - 改动: submit/recall/approve接口添加try-except和详细日志
+- 文件: backend-python/app/api/v1/temporary_repair.py
+  - 改动: submit/recall/approve接口添加try-except和详细日志
+- 文件: backend-python/app/api/v1/spot_work.py
+  - 改动: submit/recall/approve接口添加try-except和详细日志
+### 状态流转映射
+| 旧状态 → 新状态 | operation_type | 说明 |
+|----------------|---------------|------|
+| 执行中 → 待确认 | submit | 员工提交工单 |
+| 待确认 → 执行中 | recall | 员工撤回工单 |
+| 待确认 → 已完成 | approve | 部门经理审批通过 |
+| 待确认 → 已退回 | reject | 部门经理审批退回 |
+### 部署信息
+- 版本: v2.4.0（从v2.3.8升级）
+- DEBUG=True, LOG_LEVEL=DEBUG（临时启用以便排查）
+- 容器状态: healthy
+### 验证方法
+部署后通过work_order_operation_log表可查询三种工单类型的submit/approve/recall/reject记录
+
+## 2026-08-07 修复：定期巡检单partial_update方法不记录状态流转操作日志
+### 类型
+修复
+### 概要
+定期巡检单的submit/recall/approve/reject操作不记录操作日志，导致无法追溯工单状态变更历史；6条7月超期工单因无操作日志无法排查是否曾提交
+### 核心根因
+1. PeriodicInspectionService.partial_update方法只更新status字段，不调用_create_operation_log记录操作日志
+2. 对比spot_work.py（第777-786行记录submit日志）和weekly_report.py（API层第227/264行记录submit/approve日志），periodic_inspection缺失日志记录
+3. 正常完成工单的操作日志是通过其他方式（批量补录脚本）插入的，非API自动记录
+### 明细
+- 文件: backend-python/app/services/periodic_inspection.py
+  - 改动: partial_update方法新增old_status记录，在状态变化时调用_log_status_transition记录操作日志；新增_log_status_transition方法，根据状态变化映射submit/recall/approve/reject四种操作类型
+- 文件: backend-python/app/api/v1/periodic_inspection.py
+  - 改动: submit_periodic_inspection/recall_periodic_inspection/approve_periodic_inspection三个接口添加try-except和详细日志（开始/成功/失败/异常），便于排查提交失败
+### H5端提交失败排查结论
+6条超期工单（id=582/605/898/821/780/804）从未被提交，原因：
+1. 后端日志中无任何submit请求记录
+2. 数据库中status='执行中'，actual_completion_date=NULL，无操作日志
+3. H5端canSubmit前置条件要求：所有巡检项检查完毕+所有图片上传+签字确认，任一不满足则提交按钮禁用（disabled）
+4. 用户可能只查看了工单详情但未完成所有巡检项，或误将其他已完成工单当作这6条
+### 验证方法
+Python ast.parse语法检查通过；部署后通过操作日志表work_order_operation_log可查询submit/approve记录
+
+## 2026-06-08 修复：施工人员无法重新录入（提示已录入/有未完成项目）
+### 类型
+修复（严重）
+### 概要
+施工人员保存后，工单提交失败导致人员未关联工单（spot_work_id=None），重新录入时被三层去重检查阻止；check_worker_can_be_reused用project_id+date模糊匹配工单，可能查到错误的工单；"已退回"状态的工单不允许复用
+### 核心根因
+1. save_workers中第二层检查find_worker_in_same_work(include_unlinked=True)发现未关联工单的工人直接跳过，不更新也不允许重新录入
+2. check_worker_can_be_reused用project_id+start_date+end_date匹配工单，同项目同日期可能有多个工单，.first()返回错误的工单
+3. 工人spot_work_id=None时，check_worker_can_be_reused仍通过project_id+date查工单，可能查到其他工单导致误判
+4. can_reuse只允许"已完成"状态复用，"已退回"状态不允许（业务上已退回应允许重新提交）
+### 明细
+- 文件: backend-python/app/repositories/spot_work.py
+  - 改动: check_worker_can_be_reused改为通过spot_work_id直接查关联工单，spot_work_id=None时直接允许复用；can_reuse判断改为"已完成"和"已退回"都允许复用
+- 文件: backend-python/app/services/spot_work.py
+  - 改动: save_workers中未关联工单的工人记录改为更新而非跳过
+### 验证方法
+后端构建通过，Docker镜像部署到生产服务器，API测试录入吴志波成功（首次保存新增1人，第二次保存更新记录）
+
+## 2026-06-02 修复：van-form validate()与validateRequired双重校验冲突导致提交失败
+### 类型
+修复（严重）
+### 概要
+SpotWorkApplyPage中van-form的validate()与自定义validateRequired()形成双重校验，validate()失败时显示"请完善表单信息"并阻止提交，但validateRequired已通过
+### 核心根因
+1. handleSubmit中先调用validateRequired（自定义7项校验），再调用van-form validate()（Vant表单校验）
+2. van-form validate()只校验van-field子组件的rules，而picker类字段（项目名称、日期等）使用van-cell而非van-field，不在van-form校验范围内
+3. van-form validate()在某些情况下（如resetValidation后立即validate）可能误报校验失败
+4. catch块中validationErrors[0]?.message为空时显示默认消息"请完善表单信息"，无法定位具体字段
+### 明细
+- 文件: H5/src/views/SpotWorkApplyPage.vue
+  - 改动: van-form validate()校验失败时只打印日志不阻止提交（validateRequired已覆盖所有必填校验）
+### 验证方法
+前端构建通过，H5镜像部署到生产服务器
+
+## 2026-06-02 修复：isEmpty函数误判导致零星用工单提交静默失败
+### 类型
+修复（严重）
+### 概要
+useFormValidation.ts中isEmpty函数将数字0和布尔false判定为空值，导致workerCount为0时validateRequired校验失败，quick-fill请求从未发出
+### 核心根因
+1. isEmpty中`typeof value === 'number' && value <= 0`将workerCount=0判定为空，validateRequired阻止提交
+2. onActivated中fetchWorkerCount()没有await，异步请求可能未完成就触发校验
+3. 前端校验失败时直接return，不发API请求，后端日志无记录，形成"静默失败"
+### 明细
+- 文件: H5/src/composables/useFormValidation.ts
+  - 改动: isEmpty移除`typeof value === 'number' && value <= 0`和`typeof value === 'boolean' && !value`判断，新增isBlank函数用于需要校验数字>0的场景；validateRequired支持blankCheck选项；校验失败时打印具体字段日志
+- 文件: H5/src/views/SpotWorkApplyPage.vue
+  - 改动: workerCount校验使用blankCheck:true；onActivated中await fetchWorkerCount()；handleSubmit中workerCount为0时重新获取；移除console.log中的大base64预览避免性能问题
+### 验证方法
+前端构建通过，H5镜像部署到生产服务器，容器状态healthy
+### 部署
+- 日期: 2026-06-02
+- 方式: 重建H5前端Docker镜像(--no-cache)，传输到服务器8.153.93.123，force-recreate H5容器
+- 验证: H5容器healthy，页面可正常访问
+
+## 2026-05-27 修复：_sync_customer_data中rollback导致项目信息丢失
+### 类型
+修复（严重）
+### 概要
+ProjectInfoService._sync_customer_data方法在创建客户遇到IntegrityError时使用self._db.rollback()回滚了整个事务，导致外层已添加到session的project_info对象被移除，项目信息丢失
+### 核心根因
+1. self._db.rollback()回滚整个事务，而非仅回滚客户创建操作
+2. create()方法先通过repository.create(project_info)将项目加入session，再调用_sync_customer_data()，若后者触发rollback，project_info从session中消失
+3. update()方法先flush项目更新，再调用_sync_customer_data()，同样受影响
+### 明细
+- 文件: backend-python/app/services/project_info.py
+  - 改动: 将 `self._db.rollback()` 替换为 `savepoint = self._db.begin_nested()` + `savepoint.rollback()`，仅回滚到savepoint，不影响外层事务
+### 验证方法
+Python编译通过；逻辑验证：create()流程中_sync_customer_data的IntegrityError不再影响project_info的session状态
+### 部署
+- 日期: 2026-05-27
+- 方式: 重建后端Docker镜像(--no-cache)，传输到服务器8.153.93.123，force-recreate后端容器
+- 验证: API健康检查通过(healthy)，版本V2.3.8，数据库连接正常，旧镜像已清理
+
+## 2026-05-27 部署：v2.3.8 全量部署到测试服务器和生产服务器
+### 类型
+部署
+### 概要
+将所有改动部署到测试服务器(8.153.95.31)和生产服务器(8.153.93.123)，版本号从2.3.7升级到2.3.8，页面显示版本号已正常更新
+### 明细
+- 文件: VERSION
+  - 改动: 2.3.7 → 2.3.8
+- 文件: package.json (PC端)
+  - 改动: version 2.3.6 → 2.3.8
+- 文件: H5/package.json
+  - 改动: version 2.3.6 → 2.3.8
+- 文件: packages/shared/package.json
+  - 改动: version 2.3.6 → 2.3.8
+- 文件: docker/docker-compose-server.yml
+  - 改动: 镜像版本 v2.3.7 → v2.3.8
+- 文件: docker-compose.production.yml
+  - 改动: 镜像版本统一为 v2.3.8
+- 文件: docker-compose-paidan.yml
+  - 改动: 镜像版本统一为 v2.3.8
+- 文件: docker/docker-compose-production.yml（新增）
+  - 改动: 生产专用docker-compose，基于server版本增加SSL证书挂载和80/443端口
+- 部署: 测试服务器 8.153.95.31
+  - 使用 nginx-test.conf（8081端口，无SSL）
+  - 所有服务健康，版本号 V2.3.8
+- 部署: 生产服务器 8.153.93.123
+  - 使用 nginx.conf（80/443端口，SSL证书）
+  - 所有服务健康，版本号 V2.3.8
+  - 数据库迁移到阿里云RDS正常
+
+## 2026-05-27 修复：PC端五个功能问题修复
+### 类型
+修复
+### 概要
+修复PC端新建项目数据约束违反、巡检事项操作后未回显、客户联系人搜索无结果、人员管理新增后保留上次信息、项目编号不应显示五个问题
+### 核心根因
+1. 新建项目时 `_sync_customer_data` 创建 Customer 遇到唯一约束冲突未处理，且 `client_contact_id` 未校验是否属于指定客户
+2. `el-tree` 组件数据更新后未强制重新渲染，导致操作后树形结构显示滞后
+3. `customer.py` repository 的 `get_all` 方法接收了 `contact_person` 参数但未在查询中使用，缺少 JOIN `customer_contact` 表
+4. `useInputMemory` 在新增人员成功后仍保存表单数据，下次打开弹窗时恢复上次填写内容
+5. `project_id` 为手动输入，应改为自动生成并在新增/编辑时隐藏
+### 明细
+- 文件: backend-python/app/services/project_info.py
+  - 改动: `_sync_customer_data` 方法添加 IntegrityError 处理，冲突时回退为更新已有客户；`create`/`update` 方法增强 `client_contact_id` 归属校验；新增 `_generate_project_id` 方法自动生成项目编号（PJ0001格式）
+- 文件: backend-python/app/repositories/customer.py
+  - 改动: `get_all` 方法添加 `contact_person` 过滤逻辑，JOIN `customer_contact` 表并使用 `ilike` 模糊匹配；添加 `distinct()` 避免重复记录
+- 文件: backend-python/app/schemas/project_info.py
+  - 改动: `ProjectInfoCreate` 中 `project_id` 改为可选字段 `str | None`
+- 文件: src/views/InspectionItemPage.vue
+  - 改动: 添加 `treeKey` ref 和 `nextTick`，`el-tree` 绑定 `:key="treeKey"` 强制重新渲染；操作后重置 `selectedNode` 和表单数据
+- 文件: src/views/PersonnelManagement.vue
+  - 改动: `handleOpenModal` 移除 `inputMemory.loadMemory()`；`handleCloseModal` 将 `saveMemory` 改为 `clearMemory`
+- 文件: src/views/ProjectInfoManagement.vue
+  - 改动: 新增弹窗中项目编号字段隐藏（`display:none`+`disabled`）；删除 `checkFormValid` 中 `project_id` 非空校验；`handleSave` 中 `project_id` 允许为空
+- 文件: packages/shared/src/types/models/projectInfo.ts
+  - 改动: `ProjectInfoCreate` 接口中 `project_id` 改为可选 `string?`
+
 ---
 
 ## 2026-05-20 修复：工单审批6项问题全面修复

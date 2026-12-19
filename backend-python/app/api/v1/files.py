@@ -5,6 +5,7 @@
 """
 import os
 import uuid
+import urllib.request
 from io import BytesIO
 from functools import lru_cache
 
@@ -27,6 +28,47 @@ UPLOAD_DIR = "/app/uploads"
 
 THUMBNAIL_CACHE = {}
 THUMBNAIL_MAX_CACHE_SIZE = 100
+
+OSS_SIGNED_URL_EXPIRES = 3600
+
+
+def _get_oss_signed_url(file_path: str | None) -> str | None:
+    """
+    把 /uploads/YYYYMMDD/xxx.jpg 转成 OSS 签名URL
+
+    OSS桶为私有读，公开URL会返回403，因此必须使用签名URL访问。
+    生成失败返回None，由调用方决定降级策略。
+    """
+    if not file_path:
+        return None
+    try:
+        oss: OSSService = get_oss_service()
+        if not oss.is_available:
+            return None
+        return oss.generate_signed_url(file_path.lstrip("/"), expires=OSS_SIGNED_URL_EXPIRES)
+    except Exception as e:
+        logger.error(f"生成OSS签名URL失败: file_path={file_path}, error={e}")
+        return None
+
+
+def _oss_redirect(uploaded_file: UploadedFile) -> RedirectResponse:
+    signed_url = _get_oss_signed_url(uploaded_file.file_path)
+    if not signed_url:
+        raise HTTPException(status_code=503, detail="文件存储服务暂不可用，请稍后重试")
+    logger.info(f"重定向到OSS签名URL: file_path={uploaded_file.file_path}")
+    return RedirectResponse(url=signed_url)
+
+
+def _download_from_oss(uploaded_file: UploadedFile) -> bytes:
+    signed_url = _get_oss_signed_url(uploaded_file.file_path)
+    if not signed_url:
+        raise HTTPException(status_code=502, detail="从OSS获取文件失败")
+    try:
+        with urllib.request.urlopen(signed_url, timeout=30) as resp:
+            return resp.read()
+    except Exception as e:
+        logger.error(f"从OSS下载文件失败: file_path={uploaded_file.file_path}, error={e}")
+        raise HTTPException(status_code=502, detail="从OSS获取文件失败") from e
 
 
 def _parse_token_from_query(token: str) -> UserInfo | None:
@@ -84,7 +126,7 @@ def _try_recover_from_oss(file_path: str, upload_date: str, filename: str, db: S
             original_filename=filename,
             stored_filename=filename,
             content_type=content_type,
-            file_data=None,
+            file_data=b"",
             file_size=0,
             file_path=file_path,
             upload_date=upload_date,
@@ -184,8 +226,7 @@ async def get_file(
 
     if uploaded_file:
         if uploaded_file.storage_type == "oss" and uploaded_file.oss_url:
-            logger.info(f"重定向到OSS: {file_path}")
-            return RedirectResponse(url=uploaded_file.oss_url)
+            return _oss_redirect(uploaded_file)
 
         if uploaded_file.file_data:
             logger.info(f"从数据库读取文件: {file_path}")
@@ -202,7 +243,7 @@ async def get_file(
             logger.warning(f"数据库记录存在但file_data为空且无oss_url: {file_path}, 尝试OSS自愈")
             recovered = _try_recover_from_oss(file_path, upload_date, filename, db)
             if recovered:
-                return RedirectResponse(url=recovered.oss_url)
+                return _oss_redirect(recovered)
 
     file_system_path = os.path.join(UPLOAD_DIR, upload_date, filename)
     if os.path.exists(file_system_path):
@@ -227,7 +268,7 @@ async def get_file(
     recovered = _try_recover_from_oss(file_path, upload_date, filename, db)
     if recovered:
         logger.info(f"OSS自愈成功, 重定向到OSS: {file_path}")
-        return RedirectResponse(url=recovered.oss_url)
+        return _oss_redirect(recovered)
 
     logger.warning(f"文件不存在(数据库/文件系统/OSS均未找到): {file_path}, 返回占位图片")
     return _generate_placeholder_image(filename)
@@ -248,8 +289,7 @@ async def get_file_by_id(
         raise HTTPException(status_code=404, detail="文件不存在")
 
     if uploaded_file.storage_type == "oss" and uploaded_file.oss_url:
-        logger.info(f"通过ID重定向到OSS: file_id={file_id}")
-        return RedirectResponse(url=uploaded_file.oss_url)
+        return _oss_redirect(uploaded_file)
 
     if not uploaded_file.file_data:
         logger.warning(f"文件数据为空: file_id={file_id}, file_path={uploaded_file.file_path}")
@@ -260,7 +300,7 @@ async def get_file_by_id(
                 filename = parts[2]
                 recovered = _try_recover_from_oss(uploaded_file.file_path, upload_date, filename, db)
                 if recovered:
-                    return RedirectResponse(url=recovered.oss_url)
+                    return _oss_redirect(recovered)
         raise HTTPException(status_code=404, detail="文件数据不存在")
 
     logger.info(f"通过ID从数据库读取文件: file_id={file_id}")
@@ -332,25 +372,13 @@ async def get_thumbnail(
 
     if uploaded_file:
         if uploaded_file.storage_type == "oss" and uploaded_file.oss_url:
-            try:
-                import urllib.request
-                with urllib.request.urlopen(uploaded_file.oss_url, timeout=30) as resp:
-                    image_data = resp.read()
-            except Exception as e:
-                logger.error(f"从OSS下载文件失败: {e}")
-                raise HTTPException(status_code=502, detail="从OSS获取文件失败")
+            image_data = _download_from_oss(uploaded_file)
         elif uploaded_file.file_data:
             image_data = uploaded_file.file_data
         else:
             recovered = _try_recover_from_oss(file_path, upload_date, filename, db)
-            if recovered and recovered.oss_url:
-                try:
-                    import urllib.request
-                    with urllib.request.urlopen(recovered.oss_url, timeout=30) as resp:
-                        image_data = resp.read()
-                except Exception as e:
-                    logger.error(f"自愈后从OSS下载文件失败: {e}")
-                    raise HTTPException(status_code=502, detail="从OSS获取文件失败")
+            if recovered:
+                image_data = _download_from_oss(recovered)
     else:
         file_system_path = os.path.join(UPLOAD_DIR, upload_date, filename)
         if os.path.exists(file_system_path):
@@ -358,14 +386,8 @@ async def get_thumbnail(
                 image_data = f.read()
         else:
             recovered = _try_recover_from_oss(file_path, upload_date, filename, db)
-            if recovered and recovered.oss_url:
-                try:
-                    import urllib.request
-                    with urllib.request.urlopen(recovered.oss_url, timeout=30) as resp:
-                        image_data = resp.read()
-                except Exception as e:
-                    logger.error(f"自愈后从OSS下载文件失败: {e}")
-                    raise HTTPException(status_code=502, detail="从OSS获取文件失败")
+            if recovered:
+                image_data = _download_from_oss(recovered)
 
     if image_data is None:
         raise HTTPException(status_code=404, detail="文件不存在")
